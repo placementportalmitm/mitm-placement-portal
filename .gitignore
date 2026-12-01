@@ -36,6 +36,11 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Local Supabase connection state and unreviewed database exports
+/supabase/.temp/
+/supabase/.branches/
+/supabase/local-exports/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

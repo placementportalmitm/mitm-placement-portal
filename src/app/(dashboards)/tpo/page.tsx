@@ -1,0 +1,263 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
+
+interface Recruiter {
+    id: string;
+    full_name: string;
+    company_name: string;
+    company_website: string | null;
+    designation: string;
+    is_verified_by_tpo: boolean;
+}
+
+interface Student {
+    id: string;
+    full_name: string;
+    usn: string;
+    branch: string;
+    cgpa: number;
+    is_placed: boolean;
+    current_offer_tier: string | null;
+    is_blacklisted: boolean;
+}
+
+interface Job {
+    id: string;
+    title: string;
+    ctc_lpa: number;
+    tier: string;
+    is_active: boolean;
+    recruiters?: { company_name: string } | null;
+}
+
+export default function TPODashboard() {
+    const router = useRouter();
+    const [fetching, setFetching] = useState(true);
+    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs">("recruiters");
+
+    const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
+    const [students, setStudents] = useState<Student[]>([]);
+    const [jobs, setJobs] = useState<Job[]>([]);
+
+    const fetchMasterData = useCallback(async () => {
+        setFetching(true);
+
+        // Auth guard: redirect to login if no session
+        const { data: authData } = await supabase.auth.getUser();
+        if (!authData.user) {
+            router.replace("/login");
+            return;
+        }
+
+        const [recruiterRes, studentRes, jobRes] = await Promise.all([
+            supabase.from("recruiters").select("*").order("created_at", { ascending: false }),
+            supabase.from("students").select("*").order("usn", { ascending: true }),
+            supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, recruiters(company_name)").order("created_at", { ascending: false })
+        ]);
+
+        if (recruiterRes.data) setRecruiters(recruiterRes.data);
+        if (studentRes.data) setStudents(studentRes.data);
+        if (jobRes.data) setJobs(jobRes.data as unknown as Job[]);
+
+        setFetching(false);
+    }, [router]);
+
+    useEffect(() => {
+        // Listen for auth state changes to handle session restoration on refresh
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(
+            (event, session) => {
+                if (!session) {
+                    router.replace("/login");
+                    return;
+                }
+                fetchMasterData();
+            }
+        );
+
+        return () => {
+            subscription.unsubscribe();
+        };
+    }, [router, fetchMasterData]);
+
+    const handleLogout = async () => {
+        await supabase.auth.signOut();
+        router.push("/login");
+    };
+
+    const handleVerifyHR = async (recruiterId: string) => {
+        const { error } = await supabase.from("recruiters").update({ is_verified_by_tpo: true }).eq("id", recruiterId);
+        if (error) alert("Failed to verify recruiter: " + error.message);
+        else setRecruiters(prev => prev.map(r => r.id === recruiterId ? { ...r, is_verified_by_tpo: true } : r));
+    };
+
+    const handleToggleBlacklist = async (studentId: string, currentStatus: boolean) => {
+        const newStatus = !currentStatus;
+        const { error } = await supabase.from("students").update({ is_blacklisted: newStatus }).eq("id", studentId);
+        if (error) alert("Failed to update blacklist status: " + error.message);
+        else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_blacklisted: newStatus } : s));
+    };
+
+    const handlePlacementUpdate = async (studentId: string, isPlaced: boolean, tier: string | null) => {
+        const finalTier = isPlaced ? tier : null;
+        const { error } = await supabase.from("students").update({ is_placed: isPlaced, current_offer_tier: finalTier }).eq("id", studentId);
+        if (error) alert("Failed to update placement status: " + error.message);
+        else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_placed: isPlaced, current_offer_tier: finalTier } : s));
+    };
+
+    if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading TPO Master Portal...</div>;
+
+    const pendingRecruiters = recruiters.filter(r => !r.is_verified_by_tpo);
+    const verifiedRecruiters = recruiters.filter(r => r.is_verified_by_tpo);
+
+    return (
+        <div className="min-h-screen bg-gray-50 p-6 md:p-10">
+            <div className="max-w-7xl mx-auto space-y-6">
+
+                {/* Header */}
+                <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex justify-between items-center">
+                    <div>
+                        <h1 className="text-3xl font-bold text-gray-900">Placement Officer Portal</h1>
+                        <p className="text-sm text-gray-500 mt-1">Master administration dashboard</p>
+                    </div>
+                    <div className="flex items-center gap-4">
+                        <span className="bg-purple-100 text-purple-800 px-4 py-2 rounded-lg font-bold text-sm">TPO Admin</span>
+                        <button onClick={handleLogout} className="px-4 py-2 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
+                    </div>
+                </div>
+
+                {/* Tab Navigation */}
+                <div className="flex gap-4 border-b border-gray-200">
+                    <button onClick={() => setActiveTab("recruiters")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "recruiters" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Recruiters ({pendingRecruiters.length} Pending)
+                    </button>
+                    <button onClick={() => setActiveTab("students")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "students" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Student Directory
+                    </button>
+                    <button onClick={() => setActiveTab("jobs")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Campus Drives
+                    </button>
+                </div>
+
+                {/* --- VIEW: RECRUITERS --- */}
+                {activeTab === "recruiters" && (
+                    <div className="space-y-8">
+                        <div>
+                            <h2 className="text-xl font-bold text-gray-900 mb-4">Pending Approvals</h2>
+                            {pendingRecruiters.length === 0 ? (
+                                <div className="bg-white rounded-xl p-8 text-center text-gray-500 border border-gray-200 border-dashed">No pending HR approvals.</div>
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    {pendingRecruiters.map(hr => (
+                                        <div key={hr.id} className="bg-white p-6 rounded-xl border-l-4 border-amber-400 shadow-sm flex justify-between items-center">
+                                            <div>
+                                                <h3 className="font-bold text-gray-900 text-lg">{hr.company_name}</h3>
+                                                <p className="text-sm text-gray-600 mt-1">{hr.full_name} • {hr.designation}</p>
+                                            </div>
+                                            <button onClick={() => handleVerifyHR(hr.id)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition">
+                                                Approve HR
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                        <div>
+                            <h2 className="text-xl font-bold text-gray-900 mb-4">Verified Recruiters</h2>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                {verifiedRecruiters.map(hr => (
+                                    <div key={hr.id} className="bg-white p-5 rounded-xl border border-gray-100 shadow-sm">
+                                        <h3 className="font-bold text-gray-900">{hr.company_name}</h3>
+                                        <p className="text-sm text-gray-600 mt-1">{hr.full_name}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* --- VIEW: STUDENTS --- */}
+                {activeTab === "students" && (
+                    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full divide-y divide-gray-200">
+                                <thead className="bg-gray-50">
+                                    <tr>
+                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Student</th>
+                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">CGPA</th>
+                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Placement Status</th>
+                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Disciplinary</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="bg-white divide-y divide-gray-200">
+                                    {students.map(student => (
+                                        <tr key={student.id}>
+                                            <td className="px-6 py-4">
+                                                <div className="font-bold text-gray-900">{student.full_name}</div>
+                                                <div className="text-sm text-gray-500">{student.usn} • {student.branch}</div>
+                                            </td>
+                                            <td className="px-6 py-4 font-bold text-gray-900">{student.cgpa}</td>
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-2">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={student.is_placed}
+                                                        onChange={(e) => handlePlacementUpdate(student.id, e.target.checked, student.current_offer_tier || "Mass")}
+                                                        className="h-4 w-4 text-indigo-600 rounded"
+                                                    />
+                                                    {student.is_placed && (
+                                                        <select
+                                                            value={student.current_offer_tier || ""}
+                                                            onChange={(e) => handlePlacementUpdate(student.id, true, e.target.value)}
+                                                            className="text-xs font-bold rounded border-gray-300 py-1"
+                                                        >
+                                                            <option value="Mass">Mass</option>
+                                                            <option value="Core">Core</option>
+                                                            <option value="Dream">Dream</option>
+                                                            <option value="Super Dream">Super Dream</option>
+                                                        </select>
+                                                    )}
+                                                    {!student.is_placed && <span className="text-sm text-gray-500">Unplaced</span>}
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <button
+                                                    onClick={() => handleToggleBlacklist(student.id, student.is_blacklisted)}
+                                                    className={`text-xs font-bold px-3 py-1.5 rounded-md ${student.is_blacklisted ? "bg-red-100 text-red-700 hover:bg-red-200" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
+                                                >
+                                                    {student.is_blacklisted ? "Blacklisted (Unlock)" : "Blacklist"}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
+
+                {/* --- VIEW: JOBS --- */}
+                {activeTab === "jobs" && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {jobs.map(job => (
+                            <div key={job.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
+                                <div>
+                                    <div className="flex justify-between items-start mb-2">
+                                        <h3 className="font-bold text-gray-900">{job.title}</h3>
+                                        <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${job.is_active ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+                                            {job.is_active ? "Active" : "Closed"}
+                                        </span>
+                                    </div>
+                                    <p className="text-sm font-semibold text-indigo-600">{job.recruiters?.company_name}</p>
+                                    <p className="text-sm text-gray-600 font-medium mt-3">💰 {job.ctc_lpa} LPA ({job.tier})</p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

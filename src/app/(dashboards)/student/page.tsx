@@ -1,0 +1,719 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
+
+interface StudentProfile {
+    id: string;
+    full_name: string;
+    usn: string;
+    department: string;
+    branch: string;
+    phone_number: string;
+    current_semester: number;
+    cgpa: number;
+    active_backlogs: number;
+    tenth_percentage: number | null;
+    twelfth_percentage: number | null;
+    resume_url: string | null;
+    tenth_marks_url: string | null;
+    twelfth_marks_url: string | null;
+    degree_marks_url: string | null;
+    extracted_skills_text: string | null;
+    is_placed: boolean;
+    current_offer_tier: string | null;
+    is_blacklisted: boolean;
+}
+
+interface Job {
+    id: string;
+    recruiter_id: string;
+    title: string;
+    description: string;
+    location: string | null;
+    ctc_lpa: number;
+    tier: string;
+    min_cgpa: number;
+    max_backlogs_allowed: number;
+    allowed_departments: string[] | null;
+    deadline: string;
+    is_active: boolean;
+    created_at: string;
+    recruiters?: {
+        company_name: string;
+        company_website: string | null;
+    } | null;
+}
+
+interface Offer {
+    id: string;
+    offered_ctc: number;
+    tier: string;
+    offer_letter_url: string;
+    accepted_by_student: boolean | null;
+    jobs: { title: string; recruiters: { company_name: string } };
+}
+
+// ─── Validation helpers ────────────────────────────────────────────
+const VALIDATION = {
+    fullName: {
+        pattern: /^[A-Za-z\s]+$/,
+        filter: (v: string) => v.replace(/[^A-Za-z\s]/g, ""),
+        test: (v: string) => v.trim().length >= 2 && /^[A-Za-z\s]+$/.test(v),
+        hint: "Only letters and spaces, at least 2 characters",
+    },
+    phone: {
+        pattern: /^\d{10}$/,
+        filter: (v: string) => v.replace(/\D/g, "").slice(0, 10),
+        test: (v: string) => /^\d{10}$/.test(v),
+        hint: "Exactly 10 digits",
+    },
+    usn: {
+        // VTU format: e.g. 1MJ21IS001 — digit, 2 letters, 2 digits, 2 letters, 3 digits
+        pattern: /^\d[A-Z]{2}\d{2}[A-Z]{2}\d{3}$/,
+        filter: (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10),
+        test: (v: string) => /^\d[A-Z]{2}\d{2}[A-Z]{2}\d{3}$/.test(v.toUpperCase()),
+        hint: "VTU format, e.g. 1MJ21IS001",
+    },
+    cgpa: {
+        test: (v: string) => {
+            const n = parseFloat(v);
+            return !isNaN(n) && n >= 0 && n <= 10;
+        },
+        hint: "0.00 – 10.00",
+    },
+    backlogs: {
+        filter: (v: string) => v.replace(/\D/g, "").slice(0, 2),
+        test: (v: string) => {
+            const n = parseInt(v);
+            return !isNaN(n) && n >= 0 && n <= 20;
+        },
+        hint: "0 – 20",
+    },
+    percentage: {
+        test: (v: string) => {
+            if (v === "") return true; // optional
+            const n = parseFloat(v);
+            return !isNaN(n) && n >= 0 && n <= 100;
+        },
+        hint: "0.00 – 100.00",
+    },
+};
+
+// Small inline error text component
+function FieldError({ show, msg }: { show: boolean; msg: string }) {
+    if (!show) return null;
+    return <p className="mt-1 text-xs text-red-500">{msg}</p>;
+}
+
+export default function StudentDashboard() {
+    const router = useRouter();
+    const [fetching, setFetching] = useState(true);
+    const [profile, setProfile] = useState<StudentProfile | null>(null);
+    const [isEditing, setIsEditing] = useState(false);
+    const [jobs, setJobs] = useState<Job[]>([]);
+    const [applicationsMap, setApplicationsMap] = useState<Record<string, string>>({});
+    const [offers, setOffers] = useState<Offer[]>([]);
+
+    // Form States
+    const [fullName, setFullName] = useState("");
+    const [usn, setUsn] = useState("");
+    const [phoneNumber, setPhoneNumber] = useState("");
+    const [branch, setBranch] = useState("Information Science and Engineering");
+    const [semester, setSemester] = useState("6");
+    const [cgpa, setCgpa] = useState("");
+    const [activeBacklogs, setActiveBacklogs] = useState("0");
+    const [skillsText, setSkillsText] = useState("");
+    const [tenthPercentage, setTenthPercentage] = useState("");
+    const [twelfthPercentage, setTwelfthPercentage] = useState("");
+    const [resumeUrlInput, setResumeUrlInput] = useState("");
+    const [tenthUrlInput, setTenthUrlInput] = useState("");
+    const [twelfthUrlInput, setTwelfthUrlInput] = useState("");
+    const [degreeUrlInput, setDegreeUrlInput] = useState("");
+
+    const [resumeFile, setResumeFile] = useState<File | null>(null);
+    const [tenthFile, setTenthFile] = useState<File | null>(null);
+    const [twelfthFile, setTwelfthFile] = useState<File | null>(null);
+    const [degreeFile, setDegreeFile] = useState<File | null>(null);
+
+    const [loading, setLoading] = useState(false);
+
+    // Track which fields have been touched (for showing errors only after interaction)
+    const [touched, setTouched] = useState<Record<string, boolean>>({});
+    const markTouched = (field: string) => setTouched((prev) => ({ ...prev, [field]: true }));
+
+    // ─── Derived validation state (live) ───────────────────────────
+    const errors = {
+        fullName: !VALIDATION.fullName.test(fullName),
+        phone: !VALIDATION.phone.test(phoneNumber),
+        usn: !VALIDATION.usn.test(usn),
+        cgpa: !VALIDATION.cgpa.test(cgpa),
+        backlogs: !VALIDATION.backlogs.test(activeBacklogs),
+        tenth: !VALIDATION.percentage.test(tenthPercentage),
+        twelfth: !VALIDATION.percentage.test(twelfthPercentage),
+    };
+    const hasErrors = Object.values(errors).some(Boolean);
+
+    const fetchStudentData = useCallback(async () => {
+        setFetching(true);
+        const { data: authData } = await supabase.auth.getUser();
+
+        if (!authData.user) {
+            router.replace("/login");
+            return;
+        }
+
+        const { data: studentData, error: studentError } = await supabase.from("students").select("*").eq("id", authData.user.id).single();
+
+        if (studentError && studentError.code !== "PGRST116") {
+            console.error("Failed to fetch student profile:", studentError.message);
+        }
+
+        if (studentData) {
+            setProfile(studentData);
+            setFullName(studentData.full_name || "");
+            setUsn(studentData.usn || "");
+            setPhoneNumber(studentData.phone_number || "");
+            setBranch(studentData.branch || studentData.department || "Information Science and Engineering");
+            setSemester(studentData.current_semester?.toString() || "6");
+            setCgpa(studentData.cgpa?.toString() || "");
+            setActiveBacklogs(studentData.active_backlogs?.toString() || "0");
+            setSkillsText(studentData.extracted_skills_text || "");
+            setTenthPercentage(studentData.tenth_percentage?.toString() || "");
+            setTwelfthPercentage(studentData.twelfth_percentage?.toString() || "");
+            setResumeUrlInput(studentData.resume_url || "");
+            setTenthUrlInput(studentData.tenth_marks_url || "");
+            setTwelfthUrlInput(studentData.twelfth_marks_url || "");
+            setDegreeUrlInput(studentData.degree_marks_url || "");
+
+            const { data: jobsData } = await supabase.from("jobs").select("*, recruiters(company_name, company_website)").eq("is_active", true).order("created_at", { ascending: false });
+            if (jobsData) setJobs(jobsData as Job[]);
+
+            const { data: appsData } = await supabase.from("applications").select("job_id, status").eq("student_id", authData.user.id);
+            if (appsData) {
+                const map: Record<string, string> = {};
+                appsData.forEach((app) => { map[app.job_id] = app.status; });
+                setApplicationsMap(map);
+            }
+
+            const { data: offersData } = await supabase.from("placement_offers").select("id, offered_ctc, tier, offer_letter_url, accepted_by_student, jobs(title, recruiters(company_name))").eq("student_id", authData.user.id);
+            if (offersData) setOffers(offersData as unknown as Offer[]);
+        }
+        setFetching(false);
+    }, [router]);
+
+    useEffect(() => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(
+            (event, session) => {
+                if (!session) {
+                    router.replace("/login");
+                    return;
+                }
+                fetchStudentData();
+            }
+        );
+        return () => { subscription.unsubscribe(); };
+    }, [router, fetchStudentData]);
+
+    const handleLogout = async () => {
+        await supabase.auth.signOut();
+        router.push("/login");
+    };
+
+    const uploadDocument = async (file: File | null, pathSuffix: string, userId: string) => {
+        if (!file) return null;
+        const fileExt = file.name.split(".").pop();
+        const fileName = `${userId}-${pathSuffix}-${Math.random()}.${fileExt}`;
+        await supabase.storage.from("resumes").upload(fileName, file);
+        const { data } = supabase.storage.from("resumes").getPublicUrl(fileName);
+        return data.publicUrl;
+    };
+
+    const handleSaveProfile = async (e: React.FormEvent) => {
+        e.preventDefault();
+
+        // Mark all fields touched so any remaining errors become visible
+        setTouched({ fullName: true, phone: true, usn: true, cgpa: true, backlogs: true, tenth: true, twelfth: true });
+
+        if (hasErrors) {
+            alert("Please fix the highlighted errors before saving.");
+            return;
+        }
+
+        setLoading(true);
+        const { data: authData } = await supabase.auth.getUser();
+        if (!authData.user) return;
+
+        try {
+            let embedding = null;
+            if (skillsText.trim() !== "") {
+                const aiRes = await fetch("/api/embed", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: skillsText }),
+                });
+                const aiData = await aiRes.json();
+                if (aiData.embedding) embedding = aiData.embedding;
+            }
+
+            const finalResumeUrl = resumeFile ? await uploadDocument(resumeFile, "resume", authData.user.id) : (resumeUrlInput || null);
+            const finalTenthUrl = tenthFile ? await uploadDocument(tenthFile, "10th-marks", authData.user.id) : (tenthUrlInput || null);
+            const finalTwelfthUrl = twelfthFile ? await uploadDocument(twelfthFile, "12th-marks", authData.user.id) : (twelfthUrlInput || null);
+            const finalDegreeUrl = degreeFile ? await uploadDocument(degreeFile, "degree-marks", authData.user.id) : (degreeUrlInput || null);
+
+            const { error: upsertError } = await supabase.from("students").upsert({
+                id: authData.user.id,
+                full_name: fullName.trim(),
+                usn: usn.toUpperCase(),
+                department: branch,
+                branch: branch,
+                phone_number: phoneNumber,
+                current_semester: parseInt(semester),
+                cgpa: parseFloat(cgpa),
+                active_backlogs: parseInt(activeBacklogs),
+                tenth_percentage: tenthPercentage ? parseFloat(tenthPercentage) : null,
+                twelfth_percentage: twelfthPercentage ? parseFloat(twelfthPercentage) : null,
+                extracted_skills_text: skillsText || null,
+                skills_embedding: embedding,
+                resume_url: finalResumeUrl,
+                tenth_marks_url: finalTenthUrl,
+                twelfth_marks_url: finalTwelfthUrl,
+                degree_marks_url: finalDegreeUrl,
+            });
+
+            if (upsertError) throw new Error(upsertError.message);
+
+            await fetchStudentData();
+            setIsEditing(false);
+            setTouched({});
+        } catch (err: any) { alert("Error saving profile: " + err.message); }
+        setLoading(false);
+    };
+
+    const handleApply = async (job: Job) => {
+        if (!profile) return;
+        if (profile.is_blacklisted) return alert("Your profile is restricted from applying.");
+        if (profile.cgpa < job.min_cgpa) return alert(`Ineligible: Your CGPA (${profile.cgpa}) is below the cutoff.`);
+        if (profile.active_backlogs > job.max_backlogs_allowed) return alert(`Ineligible: Backlogs exceeded.`);
+
+        const { data: applyData, error: applyError } = await supabase.from("applications").insert({
+            job_id: job.id,
+            student_id: profile.id
+        }).select().single();
+
+        if (applyError) {
+            alert("Failed to apply: " + applyError.message);
+        } else if (applyData) {
+            await supabase.rpc("calculate_application_match", { app_id: applyData.id });
+            setApplicationsMap((prev) => ({ ...prev, [job.id]: "applied" }));
+            alert("Applied successfully! AI match calculated.");
+        }
+    };
+
+    const handleOfferResponse = async (offerId: string, accept: boolean, tier: string) => {
+        if (!profile) return;
+        try {
+            await supabase.from("placement_offers").update({ accepted_by_student: accept }).eq("id", offerId);
+            if (accept) {
+                await supabase.from("students").update({ is_placed: true, current_offer_tier: tier }).eq("id", profile.id);
+                alert("Congratulations! You have successfully accepted the offer.");
+            } else {
+                alert("You have declined the offer.");
+            }
+            await fetchStudentData();
+        } catch (err: any) { alert("Error responding to offer: " + err.message); }
+    };
+
+    // ─── Shared input styling ──────────────────────────────────────
+    const inputBase = "mt-1 block w-full rounded-md px-3 py-2 text-gray-900 border";
+    const inputOk = `${inputBase} border-gray-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500`;
+    const inputErr = `${inputBase} border-red-400 bg-red-50 focus:border-red-500 focus:ring-1 focus:ring-red-500`;
+
+    if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading Portal...</div>;
+
+    // --- VIEW 1: ACTIVE DASHBOARD ---
+    if (profile && !isEditing) {
+        return (
+            <div className="min-h-screen bg-gray-50 p-6 md:p-10">
+                <div className="max-w-6xl mx-auto space-y-8">
+
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                        <div>
+                            <div className="flex items-center gap-3">
+                                <h1 className="text-3xl font-bold text-gray-900">Student Portal</h1>
+                                {profile.is_placed && <span className="bg-green-100 text-green-800 text-xs font-bold px-3 py-1 rounded-full">🎉 Placed ({profile.current_offer_tier})</span>}
+                            </div>
+                            <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
+                        </div>
+                        <div className="flex gap-3">
+                            <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">✏️ Edit Profile</button>
+                            <button onClick={handleLogout} className="px-4 py-2.5 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
+                        </div>
+                    </div>
+
+                    {offers.length > 0 && (
+                        <div className="space-y-4">
+                            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">🏆 Official Job Offers</h2>
+                            {offers.map(offer => (
+                                <div key={offer.id} className={`p-6 rounded-xl border-l-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4 ${offer.accepted_by_student === true ? 'bg-green-50 border-green-500' : offer.accepted_by_student === false ? 'bg-red-50 border-red-500' : 'bg-white border-amber-400'}`}>
+                                    <div>
+                                        <h3 className="text-lg font-bold text-gray-900">{offer.jobs.recruiters.company_name}</h3>
+                                        <p className="text-sm font-medium text-indigo-600">{offer.jobs.title}</p>
+                                        <div className="mt-2 flex gap-3 text-sm font-bold">
+                                            <span className="text-gray-900">💰 {offer.offered_ctc} LPA</span>
+                                            <span className="text-gray-500 uppercase bg-gray-200 px-2 py-0.5 rounded">{offer.tier}</span>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+                                        <a href={offer.offer_letter_url} target="_blank" rel="noreferrer" className="text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-4 py-2.5 rounded-lg text-sm font-bold w-full sm:w-auto text-center transition">📄 View Offer Letter</a>
+                                        {offer.accepted_by_student === null ? (
+                                            <div className="flex gap-2 w-full sm:w-auto">
+                                                <button onClick={() => handleOfferResponse(offer.id, true, offer.tier)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm transition flex-1">Accept</button>
+                                                <button onClick={() => handleOfferResponse(offer.id, false, offer.tier)} className="bg-red-100 hover:bg-red-200 text-red-700 px-5 py-2.5 rounded-lg text-sm font-bold transition flex-1">Decline</button>
+                                            </div>
+                                        ) : offer.accepted_by_student === true ? (
+                                            <span className="bg-green-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold cursor-default w-full sm:w-auto text-center">✓ Accepted</span>
+                                        ) : (
+                                            <span className="bg-red-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold cursor-default w-full sm:w-auto text-center">✕ Declined</span>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                        <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
+                            <div>
+                                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Contact & Identity</h3>
+                                <p className="text-lg font-bold text-gray-900">{profile.phone_number || "Not Provided"}</p>
+                                <p className="text-sm font-medium text-gray-500 mt-1">{profile.usn}</p>
+                                <span className="inline-block mt-3 bg-indigo-50 text-indigo-700 text-xs px-2.5 py-1 rounded-md font-semibold">{profile.branch || profile.department}</span>
+                            </div>
+                            {profile.extracted_skills_text && (
+                                <div className="mt-4 pt-3 border-t border-gray-100">
+                                    <p className="text-xs font-bold text-gray-400 uppercase mb-1">AI Indexed Skills</p>
+                                    <p className="text-xs text-gray-700 line-clamp-2">{profile.extracted_skills_text}</p>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="bg-white p-6 rounded-xl border shadow-sm">
+                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Academic Standing</h3>
+                            <p className="text-lg font-bold text-gray-900">CGPA: {profile.cgpa}</p>
+                            <p className={`text-sm font-semibold mt-1 ${profile.active_backlogs > 0 ? "text-red-600" : "text-green-600"}`}>Active Backlogs: {profile.active_backlogs}</p>
+                        </div>
+
+                        <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
+                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">Verified Documents</h3>
+                            <div className="mt-4 pt-3 border-t border-gray-100">
+                                {profile.resume_url ? <a href={profile.resume_url} target="_blank" rel="noreferrer" className="text-indigo-600 text-sm font-bold hover:underline flex items-center">📄 View Main Resume</a> : <span className="text-sm text-gray-400">No Resume</span>}
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr className="border-gray-200" />
+
+                    <div>
+                        <h2 className="text-xl font-bold text-gray-900 mb-4">Active Campus Drives</h2>
+                        {jobs.length === 0 ? (
+                            <div className="bg-white rounded-xl p-8 text-center text-gray-500 border">No active hiring drives posted yet. Check back soon!</div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                {jobs.map((job) => {
+                                    const appStatus = applicationsMap[job.id];
+                                    const hasApplied = Boolean(appStatus);
+                                    const isEligible = profile.cgpa >= job.min_cgpa && profile.active_backlogs <= (job.max_backlogs_allowed ?? 0) && !profile.is_blacklisted;
+
+                                    let btnClass = "w-full py-2.5 px-4 rounded-lg font-bold text-sm transition shadow-sm ";
+                                    let btnText = "Apply Now";
+
+                                    if (hasApplied) {
+                                        btnClass += "cursor-default uppercase border ";
+                                        if (appStatus === "applied") { btnClass += "bg-blue-50 text-blue-700 border-blue-200"; btnText = "✓ Status: Applied"; }
+                                        else if (appStatus === "shortlisted") { btnClass += "bg-yellow-50 text-yellow-700 border-yellow-200"; btnText = "⭐ Status: Shortlisted"; }
+                                        else if (appStatus === "interviewing") { btnClass += "bg-purple-50 text-purple-700 border-purple-200"; btnText = "🗣️ Status: Interviewing"; }
+                                        else if (appStatus === "offered") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "🎉 Status: Offered"; }
+                                        else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
+                                        else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
+                                    } else if (!isEligible) {
+                                        btnClass += "bg-gray-100 text-gray-400 cursor-not-allowed border-transparent";
+                                        btnText = "Ineligible";
+                                    } else {
+                                        btnClass += "bg-indigo-600 hover:bg-indigo-700 text-white border-transparent";
+                                    }
+
+                                    return (
+                                        <div key={job.id} className="bg-white rounded-xl p-6 shadow-sm border border-gray-100 flex flex-col justify-between space-y-4">
+                                            <div>
+                                                <div className="flex justify-between items-start gap-2">
+                                                    <div>
+                                                        <h3 className="text-lg font-bold text-gray-900">{job.title}</h3>
+                                                        <p className="text-sm font-semibold text-indigo-600">{job.recruiters?.company_name}</p>
+                                                    </div>
+                                                    <span className="text-xs bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full font-bold uppercase">{job.tier}</span>
+                                                </div>
+                                                <div className="mt-4 text-sm text-gray-600 space-y-1">
+                                                    <p>💰 <span className="font-semibold text-gray-900">{job.ctc_lpa} LPA</span></p>
+                                                    <p>📅 Deadline: {new Date(job.deadline).toLocaleDateString()}</p>
+                                                </div>
+                                            </div>
+
+                                            <button onClick={() => handleApply(job)} disabled={hasApplied || !isEligible} className={btnClass}>
+                                                {btnText}
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // --- VIEW 2: PROFILE FORM (with validation) ---
+    return (
+        <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+            <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
+                <div className="text-center mb-8 flex justify-between items-center pb-4 border-b">
+                    <div>
+                        <h2 className="text-2xl font-bold text-gray-900">{profile ? "Update Your Profile" : "Complete Your Profile"}</h2>
+                        <p className="text-gray-500 mt-1 text-left text-sm">Provide accurate details for HR verification.</p>
+                    </div>
+                    {profile && <button onClick={() => { setIsEditing(false); setTouched({}); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
+                </div>
+
+                <form onSubmit={handleSaveProfile} className="space-y-8" noValidate>
+
+                    {/* ── Section 1: Personal & Contact ── */}
+                    <div>
+                        <h3 className="text-lg font-semibold text-gray-900 mb-4">1. Personal & Contact Info</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+                            {/* Full Name */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Full Name</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={fullName}
+                                    onChange={(e) => setFullName(VALIDATION.fullName.filter(e.target.value))}
+                                    onBlur={() => markTouched("fullName")}
+                                    placeholder="e.g. Pranav Kumar"
+                                    className={touched.fullName && errors.fullName ? inputErr : inputOk}
+                                />
+                                <FieldError show={!!touched.fullName && errors.fullName} msg={VALIDATION.fullName.hint} />
+                            </div>
+
+                            {/* Phone Number */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Phone Number</label>
+                                <input
+                                    type="tel"
+                                    required
+                                    value={phoneNumber}
+                                    onChange={(e) => setPhoneNumber(VALIDATION.phone.filter(e.target.value))}
+                                    onBlur={() => markTouched("phone")}
+                                    placeholder="e.g. 9876543210"
+                                    maxLength={10}
+                                    className={touched.phone && errors.phone ? inputErr : inputOk}
+                                />
+                                <p className="mt-1 text-xs text-gray-400">{phoneNumber.length}/10 digits</p>
+                                <FieldError show={!!touched.phone && errors.phone} msg={VALIDATION.phone.hint} />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* ── Section 2: Academic Standing & Skills ── */}
+                    <div>
+                        <h3 className="text-lg font-semibold text-gray-900 mb-4">2. Academic Standing & Skills</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+
+                            {/* USN */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">USN</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={usn}
+                                    onChange={(e) => setUsn(VALIDATION.usn.filter(e.target.value))}
+                                    onBlur={() => markTouched("usn")}
+                                    placeholder="e.g. 1MJ21IS001"
+                                    maxLength={10}
+                                    className={touched.usn && errors.usn ? inputErr : inputOk}
+                                />
+                                <FieldError show={!!touched.usn && errors.usn} msg={VALIDATION.usn.hint} />
+                            </div>
+
+                            {/* Branch */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Branch / Department</label>
+                                <select value={branch} onChange={(e) => setBranch(e.target.value)} className={inputOk}>
+                                    <option value="Information Science and Engineering">Information Science & Engineering</option>
+                                    <option value="Computer Science and Engineering">Computer Science & Engineering</option>
+                                    <option value="Electronics and Communication">Electronics & Communication</option>
+                                    <option value="Mechanical Engineering">Mechanical Engineering</option>
+                                </select>
+                            </div>
+
+                            {/* Current Semester — 1st through 8th */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Current Semester</label>
+                                <select value={semester} onChange={(e) => setSemester(e.target.value)} className={inputOk}>
+                                    <option value="1">1st Semester</option>
+                                    <option value="2">2nd Semester</option>
+                                    <option value="3">3rd Semester</option>
+                                    <option value="4">4th Semester</option>
+                                    <option value="5">5th Semester</option>
+                                    <option value="6">6th Semester</option>
+                                    <option value="7">7th Semester</option>
+                                    <option value="8">8th Semester</option>
+                                </select>
+                            </div>
+
+                            {/* CGPA */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Current CGPA</label>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max="10"
+                                    required
+                                    value={cgpa}
+                                    onChange={(e) => setCgpa(e.target.value)}
+                                    onBlur={() => markTouched("cgpa")}
+                                    placeholder="e.g. 8.45"
+                                    className={touched.cgpa && errors.cgpa ? inputErr : inputOk}
+                                />
+                                <FieldError show={!!touched.cgpa && errors.cgpa} msg={VALIDATION.cgpa.hint} />
+                            </div>
+
+                            {/* Active Backlogs */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Active Backlogs</label>
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    required
+                                    value={activeBacklogs}
+                                    onChange={(e) => setActiveBacklogs(VALIDATION.backlogs.filter(e.target.value))}
+                                    onBlur={() => markTouched("backlogs")}
+                                    placeholder="e.g. 0"
+                                    maxLength={2}
+                                    className={touched.backlogs && errors.backlogs ? inputErr : inputOk}
+                                />
+                                <FieldError show={!!touched.backlogs && errors.backlogs} msg={VALIDATION.backlogs.hint} />
+                            </div>
+                        </div>
+
+                        {/* Skills */}
+                        <div className="mt-5 bg-indigo-50 p-4 rounded-xl border border-indigo-100">
+                            <label className="block text-sm font-bold text-indigo-900 mb-1">Technical Skills (For AI Matching)</label>
+                            <p className="text-xs text-indigo-600 mb-3">List your skills here. Gemini AI will match these against HR job descriptions.</p>
+                            <input
+                                type="text"
+                                placeholder="e.g. React, Next.js, Python, PostgreSQL, Machine Learning"
+                                value={skillsText}
+                                onChange={(e) => setSkillsText(e.target.value)}
+                                className="block w-full rounded-md border border-indigo-300 px-3 py-2 text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                            />
+                        </div>
+                    </div>
+
+                    {/* ── Section 3: Documents ── */}
+                    <div>
+                        <h3 className="text-lg font-semibold text-gray-900 mb-2">3. Historical Academics & Documents</h3>
+                        <div className="space-y-4">
+
+                            {/* 10th */}
+                            <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
+                                <div className="flex justify-between items-end mb-3">
+                                    <label className="block text-sm font-bold text-gray-700">10th Marks Card</label>
+                                    <div>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            max="100"
+                                            value={tenthPercentage}
+                                            onChange={(e) => setTenthPercentage(e.target.value)}
+                                            onBlur={() => markTouched("tenth")}
+                                            placeholder="%"
+                                            className={`w-24 rounded-md px-2 py-1 text-sm text-gray-900 border ${touched.tenth && errors.tenth ? "border-red-400 bg-red-50" : "border-gray-300"}`}
+                                        />
+                                        <FieldError show={!!touched.tenth && errors.tenth} msg={VALIDATION.percentage.hint} />
+                                    </div>
+                                </div>
+                                <div className="flex gap-4">
+                                    <input type="url" placeholder="Paste URL link here..." value={tenthUrlInput} onChange={(e) => setTenthUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                                    <input type="file" accept=".pdf" onChange={(e) => setTenthFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
+                                </div>
+                            </div>
+
+                            {/* 12th */}
+                            <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
+                                <div className="flex justify-between items-end mb-3">
+                                    <label className="block text-sm font-bold text-gray-700">12th Marks Card</label>
+                                    <div>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            max="100"
+                                            value={twelfthPercentage}
+                                            onChange={(e) => setTwelfthPercentage(e.target.value)}
+                                            onBlur={() => markTouched("twelfth")}
+                                            placeholder="%"
+                                            className={`w-24 rounded-md px-2 py-1 text-sm text-gray-900 border ${touched.twelfth && errors.twelfth ? "border-red-400 bg-red-50" : "border-gray-300"}`}
+                                        />
+                                        <FieldError show={!!touched.twelfth && errors.twelfth} msg={VALIDATION.percentage.hint} />
+                                    </div>
+                                </div>
+                                <div className="flex gap-4">
+                                    <input type="url" placeholder="Paste URL link here..." value={twelfthUrlInput} onChange={(e) => setTwelfthUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                                    <input type="file" accept=".pdf" onChange={(e) => setTwelfthFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
+                                </div>
+                            </div>
+
+                            {/* Degree */}
+                            <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
+                                <label className="block text-sm font-bold text-gray-700 mb-3">Degree Marks Cards</label>
+                                <div className="flex gap-4">
+                                    <input type="url" placeholder="Paste URL link here..." value={degreeUrlInput} onChange={(e) => setDegreeUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                                    <input type="file" accept=".pdf" onChange={(e) => setDegreeFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
+                                </div>
+                            </div>
+
+                            {/* Resume */}
+                            <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
+                                <label className="block text-sm font-bold text-gray-700 mb-3">Current Resume</label>
+                                <div className="flex gap-4">
+                                    <input type="url" placeholder="Paste URL link here..." value={resumeUrlInput} onChange={(e) => setResumeUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                                    <input type="file" accept=".pdf" onChange={(e) => setResumeFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Submit */}
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className={`w-full font-bold py-3.5 px-4 rounded-lg transition ${
+                            hasErrors
+                                ? "bg-gray-300 text-gray-500 cursor-not-allowed"
+                                : "bg-indigo-600 hover:bg-indigo-700 text-white disabled:bg-indigo-400"
+                        }`}
+                    >
+                        {loading ? "Saving Profile Data & AI Embeddings..." : "Save Complete Profile"}
+                    </button>
+                </form>
+            </div>
+        </div>
+    );
+}
