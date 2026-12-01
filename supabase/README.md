@@ -1,5 +1,7 @@
 # Capture the Recruvia database baseline
 
+The [1 December 2026 baseline and permissions review](baseline/README.md) records the first capture.
+
 Use the Recruvia Supabase project that the current app connects to. This export collects the deployed database definitions and access settings for review.
 
 ## Export from Windows
