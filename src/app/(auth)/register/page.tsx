@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -8,23 +8,18 @@ import Link from "next/link";
 export default function Register() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [role, setRole] = useState("student");
+    const [role, setRole] = useState<"student" | "hr">("student");
     const [loading, setLoading] = useState(false);
+    const [confirmationSent, setConfirmationSent] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const router = useRouter();
-
-    // Force clear inputs on page load to prevent browser caching/autofill
-    useEffect(() => {
-        setEmail("");
-        setPassword("");
-    }, []);
 
     const handleRegister = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
         setError(null);
 
-        const { error: authError } = await supabase.auth.signUp({
+        const { data, error: authError } = await supabase.auth.signUp({
             email,
             password,
             options: {
@@ -35,8 +30,12 @@ export default function Register() {
         if (authError) {
             setError(authError.message);
             setLoading(false);
+        } else if (data.session) {
+            router.replace("/login");
         } else {
-            router.push(`/${role}`);
+            setPassword("");
+            setConfirmationSent(true);
+            setLoading(false);
         }
     };
 
@@ -48,21 +47,19 @@ export default function Register() {
                     <p className="text-sm text-gray-500 mt-2">Join the MITM Placement Portal</p>
                 </div>
 
-                <form onSubmit={handleRegister} className="space-y-5" autoComplete="off">
+                {confirmationSent ? (
+                    <p role="status" className="text-sm text-gray-700">Check your email for a confirmation link, then log in.</p>
+                ) : <form onSubmit={handleRegister} className="space-y-5" autoComplete="off">
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-3">I am a...</label>
                         <div className="flex items-center gap-5">
                             <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
-                                <input type="radio" value="student" checked={role === "student"} onChange={(e) => setRole(e.target.value)} className="text-indigo-600 focus:ring-indigo-500" />
+                                <input type="radio" name="role" value="student" checked={role === "student"} onChange={() => setRole("student")} className="text-indigo-600 focus:ring-indigo-500" />
                                 Student
                             </label>
                             <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
-                                <input type="radio" value="hr" checked={role === "hr"} onChange={(e) => setRole(e.target.value)} className="text-indigo-600 focus:ring-indigo-500" />
+                                <input type="radio" name="role" value="hr" checked={role === "hr"} onChange={() => setRole("hr")} className="text-indigo-600 focus:ring-indigo-500" />
                                 HR / Recruiter
-                            </label>
-                            <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
-                                <input type="radio" value="tpo" checked={role === "tpo"} onChange={(e) => setRole(e.target.value)} className="text-indigo-600 focus:ring-indigo-500" />
-                                TPO Admin
                             </label>
                         </div>
                     </div>
@@ -79,7 +76,7 @@ export default function Register() {
                     <button type="submit" disabled={loading} className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400">
                         {loading ? "Registering..." : "Register"}
                     </button>
-                </form>
+                </form>}
 
                 <div className="mt-6 text-center text-sm">
                     <span className="text-gray-600">Already have an account? </span>

@@ -2,6 +2,8 @@
 
 The [1 December 2026 baseline and permissions review](baseline/README.md) records the first capture.
 
+See the [TPO provisioning and account review guide](tpo-provisioning.md) for the first authorization migration.
+
 Use the Recruvia Supabase project that the current app connects to. This export collects the deployed database definitions and access settings for review.
 
 ## Export from Windows

@@ -2,33 +2,35 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 export default function Login() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [role, setRole] = useState("student");
     const [loading, setLoading] = useState(false);
     const [checkingSession, setCheckingSession] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const router = useRouter();
 
     useEffect(() => {
-        setEmail("");
-        setPassword("");
-
-        // Auto-redirect if they hit the back button while already logged in
+        let cancelled = false;
         const checkActiveSession = async () => {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session) {
-                const userRole = session.user.user_metadata?.role || "student";
-                router.replace(`/${userRole}`);
-            } else {
-                setCheckingSession(false);
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session) {
+                    const path = await getDashboardPath(session.user.id);
+                    if (!cancelled) router.replace(path);
+                    return;
+                }
+            } catch (err) {
+                if (!cancelled) setError(err instanceof Error ? err.message : "Unable to verify portal access.");
             }
+            if (!cancelled) setCheckingSession(false);
         };
-        checkActiveSession();
+        void checkActiveSession();
+        return () => { cancelled = true; };
     }, [router]);
 
     const handleLogin = async (e: React.FormEvent) => {
@@ -47,11 +49,12 @@ export default function Login() {
             return;
         }
 
-        // Use the role from user metadata (set during registration), not the radio button
-        const userRole = data.session?.user.user_metadata?.role || role;
-
-        // router.replace wipes the login page from the "Back" button history
-        router.replace(`/${userRole}`);
+        try {
+            router.replace(await getDashboardPath(data.user.id));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Unable to verify portal access.");
+            setLoading(false);
+        }
     };
 
     // Don't show login form while checking for existing session to prevent flash
@@ -73,24 +76,6 @@ export default function Login() {
 
                 <form onSubmit={handleLogin} className="space-y-5" autoComplete="off">
                     <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-3">Log in as a...</label>
-                        <div className="flex items-center gap-5">
-                            <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
-                                <input type="radio" value="student" checked={role === "student"} onChange={(e) => setRole(e.target.value)} className="text-indigo-600 focus:ring-indigo-500" />
-                                Student
-                            </label>
-                            <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
-                                <input type="radio" value="hr" checked={role === "hr"} onChange={(e) => setRole(e.target.value)} className="text-indigo-600 focus:ring-indigo-500" />
-                                HR / Recruiter
-                            </label>
-                            <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
-                                <input type="radio" value="tpo" checked={role === "tpo"} onChange={(e) => setRole(e.target.value)} className="text-indigo-600 focus:ring-indigo-500" />
-                                TPO Admin
-                            </label>
-                        </div>
-                    </div>
-
-                    <div>
                         <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="new-password" className="appearance-none rounded-md relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
                     </div>
                     <div>
@@ -105,7 +90,7 @@ export default function Login() {
                 </form>
 
                 <div className="mt-6 text-center text-sm">
-                    <span className="text-gray-600">Don't have an account? </span>
+                    <span className="text-gray-600">Need an account? </span>
                     <Link href="/register" className="text-indigo-600 hover:text-indigo-500 font-medium">Register here</Link>
                 </div>
             </div>

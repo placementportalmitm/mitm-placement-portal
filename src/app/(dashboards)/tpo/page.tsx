@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 
 interface Recruiter {
@@ -42,45 +43,47 @@ export default function TPODashboard() {
     const [students, setStudents] = useState<Student[]>([]);
     const [jobs, setJobs] = useState<Job[]>([]);
 
-    const fetchMasterData = useCallback(async () => {
-        setFetching(true);
-
-        // Auth guard: redirect to login if no session
-        const { data: authData } = await supabase.auth.getUser();
-        if (!authData.user) {
-            router.replace("/login");
-            return;
-        }
-
-        const [recruiterRes, studentRes, jobRes] = await Promise.all([
-            supabase.from("recruiters").select("*").order("created_at", { ascending: false }),
-            supabase.from("students").select("*").order("usn", { ascending: true }),
-            supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, recruiters(company_name)").order("created_at", { ascending: false })
-        ]);
-
-        if (recruiterRes.data) setRecruiters(recruiterRes.data);
-        if (studentRes.data) setStudents(studentRes.data);
-        if (jobRes.data) setJobs(jobRes.data as unknown as Job[]);
-
-        setFetching(false);
-    }, [router]);
-
     useEffect(() => {
-        // Listen for auth state changes to handle session restoration on refresh
+        let latestRequest = 0;
+        const load = async (userId: string, request: number) => {
+            try {
+                const path = await getDashboardPath(userId);
+                if (request !== latestRequest) return;
+                if (path !== "/tpo") {
+                    router.replace(path);
+                    return;
+                }
+                const [recruiterRes, studentRes, jobRes] = await Promise.all([
+                    supabase.from("recruiters").select("*").order("created_at", { ascending: false }),
+                    supabase.from("students").select("*").order("usn", { ascending: true }),
+                    supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, recruiters(company_name)").order("created_at", { ascending: false })
+                ]);
+                if (request !== latestRequest) return;
+                setRecruiters(recruiterRes.data ?? []);
+                setStudents(studentRes.data ?? []);
+                setJobs((jobRes.data ?? []) as unknown as Job[]);
+                setFetching(false);
+            } catch {
+                if (request === latestRequest) router.replace("/login");
+            }
+        };
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
-            (event, session) => {
+            (_event, session) => {
+                const request = ++latestRequest;
+                setFetching(true);
                 if (!session) {
                     router.replace("/login");
                     return;
                 }
-                fetchMasterData();
+                void load(session.user.id, request);
             }
         );
 
         return () => {
+            latestRequest++;
             subscription.unsubscribe();
         };
-    }, [router, fetchMasterData]);
+    }, [router]);
 
     const handleLogout = async () => {
         await supabase.auth.signOut();
@@ -88,21 +91,21 @@ export default function TPODashboard() {
     };
 
     const handleVerifyHR = async (recruiterId: string) => {
-        const { error } = await supabase.from("recruiters").update({ is_verified_by_tpo: true }).eq("id", recruiterId);
+        const { error } = await supabase.from("recruiters").update({ is_verified_by_tpo: true }).eq("id", recruiterId).select("id").single();
         if (error) alert("Failed to verify recruiter: " + error.message);
         else setRecruiters(prev => prev.map(r => r.id === recruiterId ? { ...r, is_verified_by_tpo: true } : r));
     };
 
     const handleToggleBlacklist = async (studentId: string, currentStatus: boolean) => {
         const newStatus = !currentStatus;
-        const { error } = await supabase.from("students").update({ is_blacklisted: newStatus }).eq("id", studentId);
+        const { error } = await supabase.from("students").update({ is_blacklisted: newStatus }).eq("id", studentId).select("id").single();
         if (error) alert("Failed to update blacklist status: " + error.message);
         else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_blacklisted: newStatus } : s));
     };
 
     const handlePlacementUpdate = async (studentId: string, isPlaced: boolean, tier: string | null) => {
         const finalTier = isPlaced ? tier : null;
-        const { error } = await supabase.from("students").update({ is_placed: isPlaced, current_offer_tier: finalTier }).eq("id", studentId);
+        const { error } = await supabase.from("students").update({ is_placed: isPlaced, current_offer_tier: finalTier }).eq("id", studentId).select("id").single();
         if (error) alert("Failed to update placement status: " + error.message);
         else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_placed: isPlaced, current_offer_tier: finalTier } : s));
     };
