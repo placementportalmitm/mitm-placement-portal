@@ -55,6 +55,15 @@ interface Offer {
     jobs: { title: string; recruiters: { company_name: string } };
 }
 
+function acceptsApplications(job: Job, now: number) {
+    return job.is_active && Date.parse(job.deadline) > now;
+}
+
+const deadlineFormat = new Intl.DateTimeFormat(undefined, {
+    year: "numeric", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", timeZoneName: "short",
+});
+
 // ─── Validation helpers ────────────────────────────────────────────
 const VALIDATION = {
     fullName: {
@@ -113,8 +122,28 @@ export default function StudentDashboard() {
     const [profile, setProfile] = useState<StudentProfile | null>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
+    const [now, setNow] = useState(Date.now);
     const [applicationsMap, setApplicationsMap] = useState<Record<string, string>>({});
     const [offers, setOffers] = useState<Offer[]>([]);
+
+    useEffect(() => {
+        const refresh = () => setNow(Date.now());
+        const nextDeadline = jobs.reduce((next, job) => {
+            const deadline = Date.parse(job.deadline);
+            return deadline > now && deadline < next ? deadline : next;
+        }, Infinity);
+        // Browsers cap a single timeout at a signed 32-bit millisecond delay.
+        const timer = Number.isFinite(nextDeadline)
+            ? window.setTimeout(refresh, Math.min(Math.max(0, nextDeadline - Date.now()), 2_147_483_647))
+            : undefined;
+        window.addEventListener("focus", refresh);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            window.clearTimeout(timer);
+            window.removeEventListener("focus", refresh);
+            document.removeEventListener("visibilitychange", refresh);
+        };
+    }, [jobs, now]);
 
     // Form States
     const [fullName, setFullName] = useState("");
@@ -293,6 +322,11 @@ export default function StudentDashboard() {
 
     const handleApply = async (job: Job) => {
         if (!profile) return;
+        const clickedAt = Date.now();
+        if (!acceptsApplications(job, clickedAt)) {
+            setNow(clickedAt);
+            return alert("Applications closed");
+        }
         if (profile.is_blacklisted) return alert("Your profile is restricted from applying.");
         if (profile.cgpa < job.min_cgpa) return alert(`Ineligible: Your CGPA (${profile.cgpa}) is below the cutoff.`);
         if (profile.active_backlogs > job.max_backlogs_allowed) return alert(`Ineligible: Backlogs exceeded.`);
@@ -302,7 +336,10 @@ export default function StudentDashboard() {
             student_id: profile.id
         }).select().single();
 
-        if (applyError) {
+        if (applyError?.code === "PJD01") {
+            setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
+            alert("Applications closed");
+        } else if (applyError) {
             alert("Failed to apply: " + applyError.message);
         } else if (applyData) {
             await supabase.rpc("calculate_application_match", { app_id: applyData.id });
@@ -425,6 +462,7 @@ export default function StudentDashboard() {
                                 {jobs.map((job) => {
                                     const appStatus = applicationsMap[job.id];
                                     const hasApplied = Boolean(appStatus);
+                                    const isClosed = !acceptsApplications(job, now);
                                     const isEligible = profile.cgpa >= job.min_cgpa && profile.active_backlogs <= (job.max_backlogs_allowed ?? 0) && !profile.is_blacklisted;
 
                                     let btnClass = "w-full py-2.5 px-4 rounded-lg font-bold text-sm transition shadow-sm ";
@@ -438,9 +476,9 @@ export default function StudentDashboard() {
                                         else if (appStatus === "offered") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "🎉 Status: Offered"; }
                                         else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
                                         else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
-                                    } else if (!isEligible) {
+                                    } else if (isClosed || !isEligible) {
                                         btnClass += "bg-gray-100 text-gray-400 cursor-not-allowed border-transparent";
-                                        btnText = "Ineligible";
+                                        btnText = isClosed ? "Applications closed" : "Ineligible";
                                     } else {
                                         btnClass += "bg-indigo-600 hover:bg-indigo-700 text-white border-transparent";
                                     }
@@ -457,11 +495,11 @@ export default function StudentDashboard() {
                                                 </div>
                                                 <div className="mt-4 text-sm text-gray-600 space-y-1">
                                                     <p>💰 <span className="font-semibold text-gray-900">{job.ctc_lpa} LPA</span></p>
-                                                    <p>📅 Deadline: {new Date(job.deadline).toLocaleDateString()}</p>
+                                                    <p>📅 Deadline: {deadlineFormat.format(new Date(job.deadline))}</p>
                                                 </div>
                                             </div>
 
-                                            <button onClick={() => handleApply(job)} disabled={hasApplied || !isEligible} className={btnClass}>
+                                            <button onClick={() => handleApply(job)} disabled={hasApplied || isClosed || !isEligible} className={btnClass}>
                                                 {btnText}
                                             </button>
                                         </div>
