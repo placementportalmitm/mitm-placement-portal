@@ -18,8 +18,11 @@ interface Student {
     id: string;
     full_name: string;
     usn: string;
-    branch: string;
+    branch: string | null;
+    department: string;
     cgpa: number;
+    active_backlogs: number;
+    academic_verified_at: string | null;
     is_placed: boolean;
     current_offer_tier: string | null;
     is_blacklisted: boolean;
@@ -34,6 +37,20 @@ interface Job {
     recruiters?: { company_name: string } | null;
 }
 
+const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,is_placed,current_offer_tier,is_blacklisted";
+
+async function readStudentDirectory(): Promise<Student[]> {
+    const students: Student[] = [];
+    const pageSize = 500;
+    for (let start = 0; ; start += pageSize) {
+        const { data, error } = await supabase.from("students").select(studentColumns)
+            .order("usn").order("id").range(start, start + pageSize - 1);
+        if (error) throw error;
+        students.push(...data);
+        if (data.length < pageSize) return students;
+    }
+}
+
 export default function TPODashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
@@ -41,6 +58,8 @@ export default function TPODashboard() {
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [students, setStudents] = useState<Student[]>([]);
+    const [reviewingId, setReviewingId] = useState<string | null>(null);
+    const [reviewNotice, setReviewNotice] = useState("");
     const [jobs, setJobs] = useState<Job[]>([]);
 
     useEffect(() => {
@@ -55,12 +74,13 @@ export default function TPODashboard() {
                 }
                 const [recruiterRes, studentRes, jobRes] = await Promise.all([
                     supabase.from("recruiters").select("*").order("created_at", { ascending: false }),
-                    supabase.from("students").select("*").order("usn", { ascending: true }),
+                    readStudentDirectory().catch(() => null),
                     supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, recruiters(company_name)").order("created_at", { ascending: false })
                 ]);
                 if (request !== latestRequest) return;
                 setRecruiters(recruiterRes.data ?? []);
-                setStudents(studentRes.data ?? []);
+                setStudents(studentRes ?? []);
+                setReviewNotice(studentRes ? "" : "Could not load the student directory. Reload the page to try again.");
                 setJobs((jobRes.data ?? []) as unknown as Job[]);
                 setFetching(false);
             } catch {
@@ -94,6 +114,28 @@ export default function TPODashboard() {
         const { error } = await supabase.from("recruiters").update({ is_verified_by_tpo: true }).eq("id", recruiterId).select("id").single();
         if (error) alert("Failed to verify recruiter: " + error.message);
         else setRecruiters(prev => prev.map(r => r.id === recruiterId ? { ...r, is_verified_by_tpo: true } : r));
+    };
+
+    const handleVerifyAcademics = async (student: Student) => {
+        setReviewingId(student.id);
+        setReviewNotice("");
+        try {
+            const { data, error } = await supabase.rpc("verify_student_academics", {
+                p_student_id: student.id, p_usn: student.usn, p_cgpa: student.cgpa,
+                p_backlogs: student.active_backlogs, p_branch: student.branch?.trim() || student.department.trim(),
+            });
+            if (error) {
+                if (error.code === "PJV03") setStudents(await readStudentDirectory());
+                setReviewNotice(error.message);
+                return;
+            }
+            setStudents(prev => prev.map(s => s.id === student.id ? { ...s, academic_verified_at: data } : s));
+            setReviewNotice(`Academic record verified for ${student.full_name}.`);
+        } catch {
+            setReviewNotice("Could not refresh the review. Reload the directory to see the current record.");
+        } finally {
+            setReviewingId(null);
+        }
     };
 
     const handleToggleBlacklist = async (studentId: string, currentStatus: boolean) => {
@@ -184,12 +226,18 @@ export default function TPODashboard() {
                 {/* --- VIEW: STUDENTS --- */}
                 {activeTab === "students" && (
                     <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                        <div className="px-6 py-4">
+                            <h2 className="font-bold text-gray-900">Academic verification</h2>
+                            <p className="text-sm text-gray-600">Match the USN, branch, CGPA and active backlogs to the official college record before verifying.</p>
+                            <p role="status" className="mt-1 text-sm font-medium text-indigo-700">{reviewNotice}</p>
+                        </div>
                         <div className="overflow-x-auto">
                             <table className="min-w-full divide-y divide-gray-200">
                                 <thead className="bg-gray-50">
                                     <tr>
                                         <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Student</th>
-                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">CGPA</th>
+                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Academic record</th>
+                                        <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Verification</th>
                                         <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Placement Status</th>
                                         <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Disciplinary</th>
                                     </tr>
@@ -199,9 +247,28 @@ export default function TPODashboard() {
                                         <tr key={student.id}>
                                             <td className="px-6 py-4">
                                                 <div className="font-bold text-gray-900">{student.full_name}</div>
-                                                <div className="text-sm text-gray-500">{student.usn} • {student.branch}</div>
+                                                <div className="text-sm text-gray-500">{student.usn}</div>
                                             </td>
-                                            <td className="px-6 py-4 font-bold text-gray-900">{student.cgpa}</td>
+                                            <td className="px-6 py-4 text-sm text-gray-800">
+                                                <div>{student.branch?.trim() || student.department?.trim() || "Branch missing"}</div>
+                                                <div>CGPA: {student.cgpa}</div>
+                                                <div>Active backlogs: {student.active_backlogs}</div>
+                                            </td>
+                                            <td className="px-6 py-4 text-sm">
+                                                {student.academic_verified_at ? (
+                                                    <span className="font-semibold text-green-700">Verified</span>
+                                                ) : (
+                                                    <>
+                                                        <p className="mb-1 text-amber-800">Pending review</p>
+                                                        <button type="button" onClick={() => handleVerifyAcademics(student)}
+                                                            disabled={reviewingId !== null || !(student.branch?.trim() || student.department?.trim()) || !student.usn.trim()}
+                                                            aria-label={`Verify academics for ${student.full_name}`}
+                                                            className="rounded-md bg-indigo-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50">
+                                                            {reviewingId === student.id ? "Verifying…" : "Verify academics"}
+                                                        </button>
+                                                    </>
+                                                )}
+                                            </td>
                                             <td className="px-6 py-4">
                                                 <div className="flex items-center gap-2">
                                                     <input

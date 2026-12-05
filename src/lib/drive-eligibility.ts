@@ -4,6 +4,7 @@ type StudentAcademics = {
     branch: string | null;
     department: string | null;
     is_blacklisted: boolean;
+    academic_verified_at: string | null;
 };
 
 type DriveRequirements = {
@@ -14,6 +15,7 @@ type DriveRequirements = {
 
 export function applicationBlockReason(student: StudentAcademics, job: DriveRequirements): string | null {
     if (student.is_blacklisted !== false) return "Your profile is restricted from applying.";
+    if (!student.academic_verified_at) return "Your CGPA, backlogs and branch are awaiting TPO verification.";
 
     if (!Number.isFinite(job.min_cgpa) || job.min_cgpa < 0 || job.min_cgpa > 10
         || !Number.isInteger(job.max_backlogs_allowed) || job.max_backlogs_allowed < 0) {

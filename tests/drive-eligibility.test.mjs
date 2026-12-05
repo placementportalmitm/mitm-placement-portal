@@ -8,12 +8,17 @@ const student = {
     branch: "Mechanical Engineering",
     department: "Computer Science and Engineering",
     is_blacklisted: false,
+    academic_verified_at: "2026-12-05T00:00:00Z",
 };
 const drive = {
     min_cgpa: 7.5,
     max_backlogs_allowed: 1,
     allowed_departments: ["Mechanical Engineering"],
 };
+
+test("eligible grades still require TPO verification", () => {
+    assert.match(applicationBlockReason({ ...student, academic_verified_at: null }, drive), /TPO verification/);
+});
 
 test("CGPA and backlog cutoffs are inclusive, including 10.00 and zero backlogs", () => {
     assert.equal(applicationBlockReason(student, drive), null);

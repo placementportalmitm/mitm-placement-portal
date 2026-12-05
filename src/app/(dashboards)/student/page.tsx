@@ -25,6 +25,7 @@ interface StudentProfile {
     is_placed: boolean;
     current_offer_tier: string | null;
     is_blacklisted: boolean;
+    academic_verified_at: string | null;
 }
 
 interface Job {
@@ -339,6 +340,9 @@ export default function StudentDashboard() {
         if (applyError?.code === "PJD01") {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
             alert("Applications closed");
+        } else if (applyError?.code === "PJV01") {
+            await fetchStudentData();
+            alert("Your academic details need TPO verification before you can apply.");
         } else if (applyError?.code === "PJE01") {
             await fetchStudentData();
             alert("Your saved profile does not meet this drive’s current requirements. The dashboard has been refreshed.");
@@ -444,6 +448,10 @@ export default function StudentDashboard() {
                             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Academic Standing</h3>
                             <p className="text-lg font-bold text-gray-900">CGPA: {profile.cgpa}</p>
                             <p className={`text-sm font-semibold mt-1 ${profile.active_backlogs > 0 ? "text-red-600" : "text-green-600"}`}>Active Backlogs: {profile.active_backlogs}</p>
+                            <p className="mt-3 text-sm font-semibold">{profile.academic_verified_at ? "Academics verified by TPO" : "Awaiting TPO verification"}</p>
+                            {!profile.academic_verified_at && (
+                                <button type="button" onClick={fetchStudentData} className="mt-1 text-sm font-semibold text-indigo-700 underline">Check verification status</button>
+                            )}
                         </div>
 
                         <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
@@ -481,7 +489,9 @@ export default function StudentDashboard() {
                                         else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
                                     } else if (isClosed || blockReason) {
                                         btnClass += "bg-gray-100 text-gray-400 cursor-not-allowed border-transparent";
-                                        btnText = isClosed ? "Applications closed" : "Ineligible";
+                                        btnText = "Ineligible";
+                                        if (isClosed) btnText = "Applications closed";
+                                        else if (!profile.academic_verified_at && !profile.is_blacklisted) btnText = "Verification pending";
                                     } else {
                                         btnClass += "bg-indigo-600 hover:bg-indigo-700 text-white border-transparent";
                                     }
@@ -526,7 +536,7 @@ export default function StudentDashboard() {
                 <div className="text-center mb-8 flex justify-between items-center pb-4 border-b">
                     <div>
                         <h2 className="text-2xl font-bold text-gray-900">{profile ? "Update Your Profile" : "Complete Your Profile"}</h2>
-                        <p className="text-gray-500 mt-1 text-left text-sm">Provide accurate details for HR verification.</p>
+                        <p className="text-gray-500 mt-1 text-left text-sm">Your TPO verifies your CGPA, active backlogs and branch against your college record. Changing these details or your USN requires a new review.</p>
                     </div>
                     {profile && <button onClick={() => { setIsEditing(false); setTouched({}); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
                 </div>
