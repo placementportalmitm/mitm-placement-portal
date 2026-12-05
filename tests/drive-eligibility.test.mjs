@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { applicationBlockReason } from "../src/lib/drive-eligibility.ts";
+
+const student = {
+    cgpa: 7.5,
+    active_backlogs: 1,
+    branch: "Mechanical Engineering",
+    department: "Computer Science and Engineering",
+    is_blacklisted: false,
+};
+const drive = {
+    min_cgpa: 7.5,
+    max_backlogs_allowed: 1,
+    allowed_departments: ["Mechanical Engineering"],
+};
+
+test("CGPA and backlog cutoffs are inclusive, including 10.00 and zero backlogs", () => {
+    assert.equal(applicationBlockReason(student, drive), null);
+    assert.equal(applicationBlockReason(
+        { ...student, cgpa: 10, active_backlogs: 0 },
+        { ...drive, min_cgpa: 10, max_backlogs_allowed: 0 },
+    ), null);
+});
+
+test("each academic requirement can independently block an application", () => {
+    assert.match(applicationBlockReason({ ...student, cgpa: 7.49 }, drive), /CGPA/);
+    assert.match(applicationBlockReason({ ...student, active_backlogs: 2 }, drive), /backlog/);
+    assert.match(applicationBlockReason(student, { ...drive, allowed_departments: [student.department] }), /branch/);
+});
+
+test("older profiles can qualify through their department when the branch is blank", () => {
+    assert.equal(applicationBlockReason(
+        { ...student, branch: " ", department: " mechanical engineering " }, drive,
+    ), null);
+});
+
+test("incomplete records and restricted profiles cannot qualify", () => {
+    for (const changes of [{ cgpa: null }, { active_backlogs: null }, { branch: null, department: null }, { is_blacklisted: true }]) {
+        assert.ok(applicationBlockReason({ ...student, ...changes }, drive));
+    }
+    for (const allowed_departments of [null, []]) {
+        assert.ok(applicationBlockReason(student, { ...drive, allowed_departments }));
+    }
+});

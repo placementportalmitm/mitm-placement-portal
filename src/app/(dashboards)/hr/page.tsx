@@ -443,11 +443,11 @@ export default function HRDashboard() {
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Minimum CGPA Cutoff</label>
-                                        <input type="number" step="0.01" required value={minCgpa} onChange={(e) => setMinCgpa(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
+                                        <input type="number" min="0" max="10" step="0.01" required value={minCgpa} onChange={(e) => setMinCgpa(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Max Backlogs Allowed</label>
-                                        <input type="number" required value={maxBacklogs} onChange={(e) => setMaxBacklogs(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
+                                        <input type="number" min="0" required value={maxBacklogs} onChange={(e) => setMaxBacklogs(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
                                     </div>
 
                                     <div className="col-span-1 md:col-span-2">

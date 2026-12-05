@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { applicationBlockReason } from "@/lib/drive-eligibility";
 import { useRouter } from "next/navigation";
 
 interface StudentProfile {
@@ -327,9 +328,8 @@ export default function StudentDashboard() {
             setNow(clickedAt);
             return alert("Applications closed");
         }
-        if (profile.is_blacklisted) return alert("Your profile is restricted from applying.");
-        if (profile.cgpa < job.min_cgpa) return alert(`Ineligible: Your CGPA (${profile.cgpa}) is below the cutoff.`);
-        if (profile.active_backlogs > job.max_backlogs_allowed) return alert(`Ineligible: Backlogs exceeded.`);
+        const blockReason = applicationBlockReason(profile, job);
+        if (blockReason) return alert(blockReason);
 
         const { data: applyData, error: applyError } = await supabase.from("applications").insert({
             job_id: job.id,
@@ -339,6 +339,9 @@ export default function StudentDashboard() {
         if (applyError?.code === "PJD01") {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
             alert("Applications closed");
+        } else if (applyError?.code === "PJE01") {
+            await fetchStudentData();
+            alert("Your saved profile does not meet this drive’s current requirements. The dashboard has been refreshed.");
         } else if (applyError) {
             alert("Failed to apply: " + applyError.message);
         } else if (applyData) {
@@ -463,7 +466,7 @@ export default function StudentDashboard() {
                                     const appStatus = applicationsMap[job.id];
                                     const hasApplied = Boolean(appStatus);
                                     const isClosed = !acceptsApplications(job, now);
-                                    const isEligible = profile.cgpa >= job.min_cgpa && profile.active_backlogs <= (job.max_backlogs_allowed ?? 0) && !profile.is_blacklisted;
+                                    const blockReason = applicationBlockReason(profile, job);
 
                                     let btnClass = "w-full py-2.5 px-4 rounded-lg font-bold text-sm transition shadow-sm ";
                                     let btnText = "Apply Now";
@@ -476,7 +479,7 @@ export default function StudentDashboard() {
                                         else if (appStatus === "offered") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "🎉 Status: Offered"; }
                                         else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
                                         else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
-                                    } else if (isClosed || !isEligible) {
+                                    } else if (isClosed || blockReason) {
                                         btnClass += "bg-gray-100 text-gray-400 cursor-not-allowed border-transparent";
                                         btnText = isClosed ? "Applications closed" : "Ineligible";
                                     } else {
@@ -499,7 +502,10 @@ export default function StudentDashboard() {
                                                 </div>
                                             </div>
 
-                                            <button onClick={() => handleApply(job)} disabled={hasApplied || isClosed || !isEligible} className={btnClass}>
+                                            {!hasApplied && !isClosed && blockReason && (
+                                                <p className="text-sm text-gray-600">{blockReason}</p>
+                                            )}
+                                            <button onClick={() => handleApply(job)} disabled={hasApplied || isClosed || Boolean(blockReason)} className={btnClass}>
                                                 {btnText}
                                             </button>
                                         </div>
