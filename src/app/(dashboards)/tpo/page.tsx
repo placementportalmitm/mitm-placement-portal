@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 
@@ -12,6 +13,7 @@ interface Recruiter {
     company_website: string | null;
     designation: string;
     is_verified_by_tpo: boolean;
+    approval_reviewed_at: string | null;
 }
 
 interface Student {
@@ -57,6 +59,7 @@ export default function TPODashboard() {
     const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs">("recruiters");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
+    const [savingRecruiter, setSavingRecruiter] = useState(false);
     const [students, setStudents] = useState<Student[]>([]);
     const [reviewingId, setReviewingId] = useState<string | null>(null);
     const [reviewNotice, setReviewNotice] = useState("");
@@ -110,10 +113,15 @@ export default function TPODashboard() {
         router.push("/login");
     };
 
-    const handleVerifyHR = async (recruiterId: string) => {
-        const { error } = await supabase.from("recruiters").update({ is_verified_by_tpo: true }).eq("id", recruiterId).select("id").single();
-        if (error) alert("Failed to verify recruiter: " + error.message);
-        else setRecruiters(prev => prev.map(r => r.id === recruiterId ? { ...r, is_verified_by_tpo: true } : r));
+    const reviewRecruiter = async (id: string, approved: boolean) => {
+        setSavingRecruiter(true);
+        try {
+            const { data, error } = await supabase.rpc("review_recruiter", { p_recruiter_id: id, p_approved: approved });
+            if (error) return alert(error.message);
+            setRecruiters(prev => prev.map(r => r.id === id ? { ...r, is_verified_by_tpo: approved, approval_reviewed_at: data } : r));
+        } finally {
+            setSavingRecruiter(false);
+        }
     };
 
     const handleVerifyAcademics = async (student: Student) => {
@@ -154,8 +162,8 @@ export default function TPODashboard() {
 
     if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading TPO Master Portal...</div>;
 
-    const pendingRecruiters = recruiters.filter(r => !r.is_verified_by_tpo);
-    const verifiedRecruiters = recruiters.filter(r => r.is_verified_by_tpo);
+    const pendingRecruiters = recruiters.filter(r => !hasRecruiterApproval(r));
+    const verifiedRecruiters = recruiters.filter(hasRecruiterApproval);
 
     return (
         <div className="min-h-screen bg-gray-50 p-6 md:p-10">
@@ -201,7 +209,7 @@ export default function TPODashboard() {
                                                 <h3 className="font-bold text-gray-900 text-lg">{hr.company_name}</h3>
                                                 <p className="text-sm text-gray-600 mt-1">{hr.full_name} • {hr.designation}</p>
                                             </div>
-                                            <button onClick={() => handleVerifyHR(hr.id)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition">
+                                            <button disabled={savingRecruiter} onClick={() => reviewRecruiter(hr.id, true)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition">
                                                 Approve HR
                                             </button>
                                         </div>
@@ -216,6 +224,7 @@ export default function TPODashboard() {
                                     <div key={hr.id} className="bg-white p-5 rounded-xl border border-gray-100 shadow-sm">
                                         <h3 className="font-bold text-gray-900">{hr.company_name}</h3>
                                         <p className="text-sm text-gray-600 mt-1">{hr.full_name}</p>
+                                        <button disabled={savingRecruiter} onClick={() => reviewRecruiter(hr.id, false)} className="mt-3 rounded-md border px-3 py-1.5 text-sm font-semibold text-red-700">Revoke approval</button>
                                     </div>
                                 ))}
                             </div>

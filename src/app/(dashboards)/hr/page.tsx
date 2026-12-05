@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { hasRecruiterApproval } from "@/lib/recruiter-approval";
+import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
 
 interface RecruiterProfile {
@@ -11,6 +13,7 @@ interface RecruiterProfile {
     company_website: string | null;
     designation: string;
     is_verified_by_tpo: boolean;
+    approval_reviewed_at: string | null;
 }
 
 interface Job {
@@ -49,6 +52,7 @@ export default function HRDashboard() {
     const [fetching, setFetching] = useState(true);
     const [profile, setProfile] = useState<RecruiterProfile | null>(null);
     const [jobs, setJobs] = useState<Job[]>([]);
+    const [now] = useDriveClock(jobs);
 
     const [selectedJob, setSelectedJob] = useState<Job | null>(null);
     const [applicants, setApplicants] = useState<Application[]>([]);
@@ -142,7 +146,6 @@ export default function HRDashboard() {
             company_name: companyName,
             company_website: companyWebsite || null,
             designation: designation,
-            is_verified_by_tpo: profile?.is_verified_by_tpo || false,
         });
 
         if (upsertError) setError(upsertError.message);
@@ -155,7 +158,11 @@ export default function HRDashboard() {
         setLoading(true);
         setError(null);
         const { data: authData } = await supabase.auth.getUser();
-        if (!authData.user || !profile?.is_verified_by_tpo) return;
+        if (!authData.user || !profile || !hasRecruiterApproval(profile)) {
+            setError("TPO approval is required to publish a drive.");
+            setLoading(false);
+            return;
+        }
 
         if (allowedDepartments.length === 0) {
             setError("Please select at least one allowed branch for this drive.");
@@ -190,7 +197,13 @@ export default function HRDashboard() {
                 requirement_embedding: embedding
             });
 
-            if (insertError) setError(insertError.message);
+            if (insertError) {
+                setError(insertError.message);
+                if (insertError.code === "PHR01") {
+                    setShowNewJobForm(false);
+                    await fetchHRData();
+                }
+            }
             else {
                 setShowNewJobForm(false);
                 await fetchHRData();
@@ -200,6 +213,28 @@ export default function HRDashboard() {
         }
 
         setLoading(false);
+    };
+
+    const reopenDrive = async (event: React.FormEvent<HTMLFormElement>, job: Job) => {
+        event.preventDefault();
+        const newDeadline = new Date(String(new FormData(event.currentTarget).get("deadline")));
+        if (!(newDeadline.getTime() > Date.now())) {
+            setError("Choose a future application deadline.");
+            return;
+        }
+        if (!profile || !hasRecruiterApproval(profile)) return;
+        setLoading(true);
+        setError(null);
+        try {
+            const { data, error } = await supabase.from("jobs")
+                .update({ deadline: newDeadline.toISOString(), is_active: true })
+                .eq("id", job.id).eq("recruiter_id", profile.id)
+                .eq("deadline", job.deadline).eq("is_active", job.is_active).select("id").maybeSingle();
+            if (error || !data) setError(error?.message ?? "The drive changed. Check its latest deadline.");
+            await fetchHRData();
+        } finally {
+            setLoading(false);
+        }
     };
 
     const fetchApplicants = async (job: Job) => {
@@ -282,10 +317,10 @@ export default function HRDashboard() {
                             <p className="text-sm text-gray-500 mt-1">{profile.company_name} • {profile.designation}</p>
                         </div>
                         <div className="flex items-center gap-4">
-                            {profile.is_verified_by_tpo ? (
+                            {hasRecruiterApproval(profile) ? (
                                 <span className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold text-sm">✓ Verified by TPO</span>
                             ) : (
-                                <span className="bg-amber-100 text-amber-800 px-4 py-2 rounded-lg font-bold text-sm">⏳ Pending TPO Verification</span>
+                                <span className="bg-amber-100 text-amber-800 px-4 py-2 rounded-lg font-bold text-sm">{profile.approval_reviewed_at ? "Approval revoked" : "Pending TPO verification"}</span>
                             )}
                             <button onClick={handleLogout} className="px-4 py-2 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
                         </div>
@@ -376,36 +411,48 @@ export default function HRDashboard() {
                                 <h2 className="text-xl font-bold text-gray-900">Your Campus Drives</h2>
                                 <button
                                     onClick={() => setShowNewJobForm(true)}
-                                    disabled={!profile.is_verified_by_tpo}
+                                    disabled={!hasRecruiterApproval(profile)}
                                     className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg font-medium text-sm shadow-sm disabled:bg-indigo-400 transition"
                                 >
                                     + Post New Drive
                                 </button>
                             </div>
 
+                            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                             {jobs.length === 0 ? (
                                 <div className="bg-white rounded-xl p-12 text-center text-gray-500 border border-gray-200 border-dashed">
                                     You haven't posted any campus drives yet.
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                    {jobs.map((job) => (
+                                    {jobs.map((job) => {
+                                        const open = job.is_active && Date.parse(job.deadline) > now;
+                                        return (
                                         <div key={job.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
                                             <div>
                                                 <div className="flex justify-between items-start mb-2">
                                                     <h3 className="font-bold text-gray-900">{job.title}</h3>
-                                                    <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${job.is_active ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                                                        {job.is_active ? 'Active' : 'Closed'}
+                                                    <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${open ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                                                        {open ? 'Active' : 'Closed'}
                                                     </span>
                                                 </div>
                                                 <p className="text-sm text-gray-600 font-medium">💰 {job.ctc_lpa} LPA ({job.tier})</p>
                                                 <p className="text-xs text-gray-500 mt-2">Closes: {new Date(job.deadline).toLocaleDateString()}</p>
                                             </div>
+                                            {!open && hasRecruiterApproval(profile) && (
+                                                <form onSubmit={event => reopenDrive(event, job)} className="mt-4 space-y-2">
+                                                    <label className="block text-sm text-gray-700">New application deadline
+                                                        <input name="deadline" type="datetime-local" required className="mt-1 block w-full rounded border p-2" />
+                                                    </label>
+                                                    <button disabled={loading} className="text-sm font-semibold text-indigo-700">Reopen drive</button>
+                                                </form>
+                                            )}
                                             <button onClick={() => fetchApplicants(job)} className="mt-5 w-full bg-gray-50 hover:bg-indigo-50 hover:text-indigo-700 text-gray-700 py-2.5 rounded-md text-sm font-bold border border-gray-200 transition">
                                                 View Applicants →
                                             </button>
                                         </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>

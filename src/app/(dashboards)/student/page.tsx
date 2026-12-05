@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
 import { useRouter } from "next/navigation";
 
@@ -124,28 +125,10 @@ export default function StudentDashboard() {
     const [profile, setProfile] = useState<StudentProfile | null>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
-    const [now, setNow] = useState(Date.now);
+    const [now, setNow] = useDriveClock(jobs);
     const [applicationsMap, setApplicationsMap] = useState<Record<string, string>>({});
     const [offers, setOffers] = useState<Offer[]>([]);
 
-    useEffect(() => {
-        const refresh = () => setNow(Date.now());
-        const nextDeadline = jobs.reduce((next, job) => {
-            const deadline = Date.parse(job.deadline);
-            return deadline > now && deadline < next ? deadline : next;
-        }, Infinity);
-        // Browsers cap a single timeout at a signed 32-bit millisecond delay.
-        const timer = Number.isFinite(nextDeadline)
-            ? window.setTimeout(refresh, Math.min(Math.max(0, nextDeadline - Date.now()), 2_147_483_647))
-            : undefined;
-        window.addEventListener("focus", refresh);
-        document.addEventListener("visibilitychange", refresh);
-        return () => {
-            window.clearTimeout(timer);
-            window.removeEventListener("focus", refresh);
-            document.removeEventListener("visibilitychange", refresh);
-        };
-    }, [jobs, now]);
 
     // Form States
     const [fullName, setFullName] = useState("");
