@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { matchingEmbedding } from "@/lib/matching-embedding";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
 import { useRouter } from "next/navigation";
@@ -260,16 +261,7 @@ export default function StudentDashboard() {
         if (!authData.user) return;
 
         try {
-            let embedding = null;
-            if (skillsText.trim() !== "") {
-                const aiRes = await fetch("/api/embed", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ text: skillsText }),
-                });
-                const aiData = await aiRes.json();
-                if (aiData.embedding) embedding = aiData.embedding;
-            }
+            const embedding = await matchingEmbedding(skillsText);
 
             const finalResumeUrl = resumeFile ? await uploadDocument(resumeFile, "resume", authData.user.id) : (resumeUrlInput || null);
             const finalTenthUrl = tenthFile ? await uploadDocument(tenthFile, "10th-marks", authData.user.id) : (tenthUrlInput || null);
@@ -289,7 +281,7 @@ export default function StudentDashboard() {
                 tenth_percentage: tenthPercentage ? parseFloat(tenthPercentage) : null,
                 twelfth_percentage: twelfthPercentage ? parseFloat(twelfthPercentage) : null,
                 extracted_skills_text: skillsText || null,
-                skills_embedding: embedding,
+                ...(embedding || skillsText !== profile?.extracted_skills_text ? { skills_embedding: embedding } : {}),
                 resume_url: finalResumeUrl,
                 tenth_marks_url: finalTenthUrl,
                 twelfth_marks_url: finalTwelfthUrl,
@@ -332,9 +324,8 @@ export default function StudentDashboard() {
         } else if (applyError) {
             alert("Failed to apply: " + applyError.message);
         } else if (applyData) {
-            await supabase.rpc("calculate_application_match", { app_id: applyData.id });
             setApplicationsMap((prev) => ({ ...prev, [job.id]: "applied" }));
-            alert("Applied successfully! AI match calculated.");
+            alert(applyData.match_score == null ? "Applied successfully. Match unavailable." : "Applied successfully!");
         }
     };
 

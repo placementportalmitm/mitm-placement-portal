@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import { matchingEmbedding } from "@/lib/matching-embedding";
+import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
@@ -23,6 +25,7 @@ interface Job {
     tier: string;
     deadline: string;
     is_active: boolean;
+    required_skills: string[];
 }
 
 interface Application {
@@ -37,6 +40,7 @@ interface Application {
         cgpa: number;
         active_backlogs: number;
         resume_url: string | null;
+        extracted_skills_text: string | null;
     } | null;
 }
 
@@ -46,6 +50,19 @@ const BRANCHES = [
     "Electronics and Communication",
     "Mechanical Engineering"
 ];
+
+function ApplicantSkills({ required, listed }: { required: string[]; listed?: string | null }) {
+    if (!required.length) return <span>Required skills unavailable</span>;
+    if (!listed?.trim()) return <span>No skills listed</span>;
+    const { matched, missing } = compareSkills(required, listed);
+    return (
+        <div className="min-w-56 max-w-sm space-y-1">
+            <p className="font-semibold text-gray-900">{matched.length} of {required.length} matched</p>
+            {matched.length > 0 && <p className="text-emerald-800">Matched: {matched.join(", ")}</p>}
+            {missing.length > 0 && <p>Not listed: {missing.join(", ")}</p>}
+        </div>
+    );
+}
 
 export default function HRDashboard() {
     const router = useRouter();
@@ -57,6 +74,8 @@ export default function HRDashboard() {
     const [selectedJob, setSelectedJob] = useState<Job | null>(null);
     const [applicants, setApplicants] = useState<Application[]>([]);
     const [loadingApplicants, setLoadingApplicants] = useState(false);
+    const [applicantsError, setApplicantsError] = useState(false);
+    const applicantRequest = useRef(0);
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
     const [offerCtc, setOfferCtc] = useState("");
@@ -71,6 +90,7 @@ export default function HRDashboard() {
     const [showNewJobForm, setShowNewJobForm] = useState(false);
     const [jobTitle, setJobTitle] = useState("");
     const [jobDesc, setJobDesc] = useState("");
+    const [requiredSkills, setRequiredSkills] = useState("");
     const [location, setLocation] = useState("");
     const [ctc, setCtc] = useState("");
     const [tier, setTier] = useState("Dream");
@@ -102,7 +122,7 @@ export default function HRDashboard() {
 
             const { data: jobsData } = await supabase
                 .from("jobs")
-                .select("id, title, ctc_lpa, tier, deadline, is_active")
+                .select("id, title, ctc_lpa, tier, deadline, is_active, required_skills")
                 .eq("recruiter_id", authData.user.id)
                 .order("created_at", { ascending: false });
 
@@ -171,21 +191,19 @@ export default function HRDashboard() {
         }
 
         try {
-            let embedding = null;
-            if (jobDesc.trim() !== "") {
-                const aiRes = await fetch("/api/embed", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ text: jobDesc }),
-                });
-                const aiData = await aiRes.json();
-                if (aiData.embedding) embedding = aiData.embedding;
+            const skills = parseSkills(requiredSkills);
+            if (!skills.length || !jobDesc.trim()) {
+                setError("Enter a job description and at least one required skill.");
+                setLoading(false);
+                return;
             }
+            const embedding = await matchingEmbedding(jobDesc);
 
             const { error: insertError } = await supabase.from("jobs").insert({
                 recruiter_id: authData.user.id,
                 title: jobTitle,
                 description: jobDesc,
+                required_skills: skills,
                 location: location,
                 ctc_lpa: parseFloat(ctc),
                 tier: tier,
@@ -205,6 +223,8 @@ export default function HRDashboard() {
                 }
             }
             else {
+                setRequiredSkills("");
+                setJobDesc("");
                 setShowNewJobForm(false);
                 await fetchHRData();
             }
@@ -238,14 +258,21 @@ export default function HRDashboard() {
     };
 
     const fetchApplicants = async (job: Job) => {
+        const request = ++applicantRequest.current;
         setSelectedJob(job);
+        setApplicants([]);
+        setApplicantsError(false);
         setLoadingApplicants(true);
         const { data, error } = await supabase
             .from("applications")
-            .select(`id, status, match_score, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url )`)
+            .select(`id, status, match_score, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text )`)
             .eq("job_id", job.id)
-            .order("match_score", { ascending: false, nullsFirst: false });
+            .order("match_score", { ascending: false, nullsFirst: false })
+            .order("applied_at")
+            .order("id");
 
+        if (request !== applicantRequest.current) return;
+        setApplicantsError(Boolean(error));
         if (data) setApplicants(data as unknown as Application[]);
         setLoadingApplicants(false);
     };
@@ -338,6 +365,8 @@ export default function HRDashboard() {
 
                             {loadingApplicants ? (
                                 <div className="p-12 text-center text-gray-500">Loading applicants...</div>
+                            ) : applicantsError ? (
+                                <div role="alert" className="p-12 text-center text-red-700">Could not load applicants. Please try again.</div>
                             ) : applicants.length === 0 ? (
                                 <div className="p-12 text-center text-gray-500">No students have applied to this drive yet.</div>
                             ) : (
@@ -346,7 +375,8 @@ export default function HRDashboard() {
                                         <thead className="bg-gray-50">
                                             <tr>
                                                 <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Student Name</th>
-                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">AI Match Score</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">AI similarity</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Required skills</th>
                                                 <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Metrics</th>
                                                 <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Application Status</th>
                                             </tr>
@@ -362,16 +392,14 @@ export default function HRDashboard() {
                                                         )}
                                                     </td>
                                                     <td className="px-6 py-4 whitespace-nowrap">
-                                                        {app.match_score !== null ? (
-                                                            <div className="flex items-center gap-2">
-                                                                <div className={`px-2.5 py-1 rounded text-sm font-bold ${app.match_score >= 80 ? 'bg-green-100 text-green-800' : app.match_score >= 60 ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-600'}`}>
-                                                                    {app.match_score}% Match
-                                                                </div>
-                                                                {app.match_score >= 80 && <span title="Top Candidate">⭐</span>}
-                                                            </div>
+                                                        {Number.isFinite(app.match_score) ? (
+                                                            <span className="text-sm font-bold text-indigo-800">{app.match_score}%</span>
                                                         ) : (
-                                                            <span className="text-sm text-gray-400">N/A</span>
+                                                            <span className="text-sm text-gray-600">Match unavailable</span>
                                                         )}
+                                                    </td>
+                                                    <td className="px-6 py-4 text-sm text-gray-600">
+                                                        <ApplicantSkills required={selectedJob.required_skills} listed={app.student?.extracted_skills_text} />
                                                     </td>
                                                     <td className="px-6 py-4 whitespace-nowrap">
                                                         <div className="text-sm font-bold text-gray-900">CGPA: {app.student?.cgpa || "N/A"}</div>
@@ -520,8 +548,16 @@ export default function HRDashboard() {
 
                                 <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100">
                                     <label className="block text-sm font-bold text-indigo-900 mb-1">Job Description & Tech Stack (For AI Matching)</label>
-                                    <p className="text-xs text-indigo-600 mb-3">Include all required technical skills in the description. Gemini AI will use this to rank applicants automatically.</p>
+                                    <p className="text-xs text-indigo-700 mb-3">Gemini compares the description with each applicant’s listed skills to rank applicants.</p>
                                     <textarea required rows={5} value={jobDesc} onChange={(e) => setJobDesc(e.target.value)} className="block w-full rounded-md border border-indigo-300 px-3 py-2 text-gray-900 shadow-sm" placeholder="e.g. We are looking for a developer with expertise in React, Next.js, Node.js, and PostgreSQL..."></textarea>
+                                </div>
+
+                                <div>
+                                    <label htmlFor="required-skills" className="block text-sm font-medium text-gray-700">Required skills</label>
+                                    <input id="required-skills" required type="text" value={requiredSkills} onChange={e => setRequiredSkills(e.target.value)}
+                                        className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm"
+                                        placeholder="React, Next.js, Node.js, PostgreSQL" aria-describedby="required-skills-help" />
+                                    <p id="required-skills-help" className="mt-1 text-xs text-gray-600">Separate skills with commas to see which ones each applicant listed.</p>
                                 </div>
 
                                 <div>
