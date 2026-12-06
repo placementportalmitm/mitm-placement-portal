@@ -40,6 +40,10 @@ interface Application {
         cgpa: number;
         active_backlogs: number;
         resume_url: string | null;
+        is_placed: boolean;
+        has_pending_offer: boolean;
+        is_blacklisted: boolean;
+        academic_verified_at: string | null;
         extracted_skills_text: string | null;
     } | null;
 }
@@ -79,7 +83,6 @@ export default function HRDashboard() {
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
     const [offerCtc, setOfferCtc] = useState("");
-    const [offerTier, setOfferTier] = useState("Dream");
     const [offerFile, setOfferFile] = useState<File | null>(null);
     const [issuingOffer, setIssuingOffer] = useState(false);
 
@@ -265,7 +268,7 @@ export default function HRDashboard() {
         setLoadingApplicants(true);
         const { data, error } = await supabase
             .from("applications")
-            .select(`id, status, match_score, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text )`)
+            .select(`id, status, match_score, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
             .eq("job_id", job.id)
             .order("match_score", { ascending: false, nullsFirst: false })
             .order("applied_at")
@@ -282,14 +285,14 @@ export default function HRDashboard() {
             const app = applicants.find(a => a.id === applicationId);
             if (app && app.student) {
                 setOfferCtc(selectedJob?.ctc_lpa.toString() || "");
-                setOfferTier(selectedJob?.tier || "Dream");
+                setOfferFile(null);
                 setOfferModalApp(app);
             }
             return;
         }
 
-        // UPDATE: Now correctly catches errors and alerts the user instead of failing silently.
-        const { error } = await supabase.from("applications").update({ status: newStatus }).eq("id", applicationId);
+        const { error } = await supabase.from("applications").update({ status: newStatus })
+            .eq("id", applicationId).select("id").single();
 
         if (error) {
             alert("Failed to update status: " + error.message);
@@ -300,35 +303,33 @@ export default function HRDashboard() {
 
     const handleIssueOffer = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!offerFile || !offerModalApp || !offerModalApp.student || !selectedJob) return;
+        if (issuingOffer || !offerFile || !offerModalApp || !selectedJob) return;
         setIssuingOffer(true);
-
         try {
-            const fileExt = offerFile.name.split(".").pop();
-            const fileName = `offer-${offerModalApp.student.id}-${selectedJob.id}-${Math.random()}.${fileExt}`;
-            const { error: uploadError } = await supabase.storage.from("resumes").upload(fileName, offerFile);
-            if (uploadError) throw uploadError;
-
-            const { data: publicUrlData } = supabase.storage.from("resumes").getPublicUrl(fileName);
-
-            const { error: offerError } = await supabase.from("placement_offers").insert({
-                student_id: offerModalApp.student.id,
-                job_id: selectedJob.id,
-                offered_ctc: parseFloat(offerCtc),
-                tier: offerTier,
-                offer_letter_url: publicUrlData.publicUrl,
+            if (offerFile.size > 5 * 1024 * 1024 || await offerFile.slice(0, 5).text() !== "%PDF-") {
+                return alert("Select a PDF of up to 5 MB.");
+            }
+            const pdf = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result).split(",")[1]);
+                reader.onerror = () => reject(new Error("Could not read the PDF."));
+                reader.readAsDataURL(offerFile);
             });
-            if (offerError) throw offerError;
-
-            await supabase.from("applications").update({ status: "offered" }).eq("id", offerModalApp.id);
-
-            setApplicants(prev => prev.map(app => app.id === offerModalApp.id ? { ...app, status: "offered" } : app));
+            const { error } = await supabase.rpc("issue_placement_offer", {
+                p_application_id: offerModalApp.id,
+                p_ctc: Number(offerCtc),
+                p_pdf: pdf,
+            });
+            if (error) throw new Error(error.message);
             setOfferModalApp(null);
-            alert("Offer officially issued to the student!");
-        } catch (err: any) {
-            alert("Failed to issue offer: " + err.message);
+            setOfferFile(null);
+            await fetchApplicants(selectedJob);
+            alert("Offer issued. New applications are locked until the student declines.");
+        } catch (error) {
+            alert(error instanceof Error ? error.message : "Could not issue the offer.");
+        } finally {
+            setIssuingOffer(false);
         }
-        setIssuingOffer(false);
     };
 
     if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading HR Portal...</div>;
@@ -409,7 +410,7 @@ export default function HRDashboard() {
                                                         <select
                                                             value={app.status}
                                                             onChange={(e) => handleStatusChange(app.id, e.target.value)}
-                                                            disabled={app.status === 'offered'}
+                                                            disabled={!hasRecruiterApproval(profile) || ["offered", "accepted", "declined"].includes(app.status)}
                                                             className={`text-sm font-bold rounded-md px-3 py-1.5 border-0 cursor-pointer ${app.status === 'applied' ? 'bg-gray-100 text-gray-700' :
                                                                     app.status === 'shortlisted' ? 'bg-blue-100 text-blue-800' :
                                                                         app.status === 'interviewing' ? 'bg-purple-100 text-purple-800' :
@@ -420,9 +421,21 @@ export default function HRDashboard() {
                                                             <option value="applied">Applied</option>
                                                             <option value="shortlisted">Shortlisted</option>
                                                             <option value="interviewing">Interviewing</option>
-                                                            <option value="offered">Offered</option>
+                                                            <option value="offered" disabled={!app.student || app.student.is_placed ||
+                                                                app.student.has_pending_offer || app.student.is_blacklisted ||
+                                                                !app.student.academic_verified_at || ["rejected", "absent"].includes(app.status)}>
+                                                                {app.status === "offered" ? "Offer pending" : "Issue offer"}
+                                                            </option>
+                                                            {app.status === "accepted" && <option value="accepted">Accepted</option>}
+                                                            {app.status === "declined" && <option value="declined">Declined</option>}
                                                             <option value="rejected">Rejected</option>
                                                         </select>
+                                                        {app.student && !["offered", "accepted", "declined"].includes(app.status) &&
+                                                            (app.student.is_placed || app.student.has_pending_offer) && (
+                                                                <p className="mt-1 text-xs text-gray-600">
+                                                                    {app.student.is_placed ? "Already placed" : "Another offer is pending"}
+                                                                </p>
+                                                            )}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -584,24 +597,16 @@ export default function HRDashboard() {
                             <form onSubmit={handleIssueOffer} className="space-y-4">
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700">Final Offered CTC (LPA)</label>
-                                    <input type="number" step="0.1" required value={offerCtc} onChange={(e) => setOfferCtc(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
+                                    <input type="number" min="0.01" max="999.99" step="0.01" required value={offerCtc} onChange={(e) => setOfferCtc(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
                                 </div>
+                                <p className="text-sm text-gray-700">Drive tier: <strong>{selectedJob?.tier}</strong>. Issuing the offer immediately blocks other offers and new applications. Only a decline releases the lock.</p>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700">Offer Tier</label>
-                                    <select value={offerTier} onChange={(e) => setOfferTier(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900">
-                                        <option value="Mass">Mass</option>
-                                        <option value="Core">Core</option>
-                                        <option value="Dream">Dream</option>
-                                        <option value="Super Dream">Super Dream</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Offer Letter (PDF)</label>
+                                    <label className="block text-sm font-medium text-gray-700">Offer Letter (PDF, up to 5 MB)</label>
                                     <input type="file" accept=".pdf" required onChange={(e) => setOfferFile(e.target.files?.[0] || null)} className="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700" />
                                 </div>
 
                                 <div className="mt-6 flex gap-3">
-                                    <button type="button" onClick={() => setOfferModalApp(null)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2.5 rounded-lg transition">Cancel</button>
+                                    <button type="button" disabled={issuingOffer} onClick={() => setOfferModalApp(null)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2.5 rounded-lg transition">Cancel</button>
                                     <button type="submit" disabled={issuingOffer} className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-2.5 rounded-lg transition disabled:bg-green-400">
                                         {issuingOffer ? "Sending..." : "Send Offer"}
                                     </button>

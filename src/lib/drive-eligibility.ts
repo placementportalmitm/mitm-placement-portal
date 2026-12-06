@@ -4,6 +4,8 @@ type StudentAcademics = {
     branch: string | null;
     department: string | null;
     is_blacklisted: boolean;
+    is_placed: boolean;
+    has_pending_offer: boolean;
     academic_verified_at: string | null;
 };
 
@@ -14,6 +16,8 @@ type DriveRequirements = {
 };
 
 export function applicationBlockReason(student: StudentAcademics, job: DriveRequirements): string | null {
+    if (student.has_pending_offer) return "Respond to your pending offer before applying to another drive.";
+    if (student.is_placed) return "You are already placed. Further applications are closed.";
     if (student.is_blacklisted !== false) return "Your profile is restricted from applying.";
     if (!student.academic_verified_at) return "Your CGPA, backlogs and branch are awaiting TPO verification.";
 

@@ -25,6 +25,7 @@ interface StudentProfile {
     degree_marks_url: string | null;
     extracted_skills_text: string | null;
     is_placed: boolean;
+    has_pending_offer: boolean;
     current_offer_tier: string | null;
     is_blacklisted: boolean;
     academic_verified_at: string | null;
@@ -54,9 +55,8 @@ interface Offer {
     id: string;
     offered_ctc: number;
     tier: string;
-    offer_letter_url: string;
     accepted_by_student: boolean | null;
-    jobs: { title: string; recruiters: { company_name: string } };
+    jobs: { title: string; recruiters: { company_name: string } | null } | null;
 }
 
 function acceptsApplications(job: Job, now: number) {
@@ -129,6 +129,8 @@ export default function StudentDashboard() {
     const [now, setNow] = useDriveClock(jobs);
     const [applicationsMap, setApplicationsMap] = useState<Record<string, string>>({});
     const [offers, setOffers] = useState<Offer[]>([]);
+    const [responding, setResponding] = useState(false);
+    const [offerLoadError, setOfferLoadError] = useState(false);
 
 
     // Form States
@@ -212,8 +214,11 @@ export default function StudentDashboard() {
                 setApplicationsMap(map);
             }
 
-            const { data: offersData } = await supabase.from("placement_offers").select("id, offered_ctc, tier, offer_letter_url, accepted_by_student, jobs(title, recruiters(company_name))").eq("student_id", authData.user.id);
-            if (offersData) setOffers(offersData as unknown as Offer[]);
+            const { data: offersData, error: offersError } = await supabase.from("placement_offers")
+                .select("id, offered_ctc, tier, accepted_by_student, jobs(title, recruiters(company_name))")
+                .eq("student_id", authData.user.id).order("issued_at", { ascending: false });
+            setOfferLoadError(Boolean(offersError));
+            setOffers((offersData ?? []) as unknown as Offer[]);
         }
         setFetching(false);
     }, [router]);
@@ -315,6 +320,9 @@ export default function StudentDashboard() {
         if (applyError?.code === "PJD01") {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
             alert("Applications closed");
+        } else if (applyError?.code === "PLO01") {
+            await fetchStudentData();
+            alert(applyError.message);
         } else if (applyError?.code === "PJV01") {
             await fetchStudentData();
             alert("Your academic details need TPO verification before you can apply.");
@@ -329,18 +337,37 @@ export default function StudentDashboard() {
         }
     };
 
-    const handleOfferResponse = async (offerId: string, accept: boolean, tier: string) => {
-        if (!profile) return;
+    const handleOfferResponse = async (offerId: string, accept: boolean) => {
+        if (responding) return;
+        const decision = accept
+            ? "Accept this offer? This permanently closes applications for all other drives, including higher tiers."
+            : "Decline this offer? This decision is final. You can then apply to eligible drives again.";
+        if (!window.confirm(decision)) return;
+        setResponding(true);
         try {
-            await supabase.from("placement_offers").update({ accepted_by_student: accept }).eq("id", offerId);
-            if (accept) {
-                await supabase.from("students").update({ is_placed: true, current_offer_tier: tier }).eq("id", profile.id);
-                alert("Congratulations! You have successfully accepted the offer.");
-            } else {
-                alert("You have declined the offer.");
-            }
+            const { error } = await supabase.rpc("respond_to_placement_offer", {
+                p_offer_id: offerId, p_accept: accept,
+            });
             await fetchStudentData();
-        } catch (err: any) { alert("Error responding to offer: " + err.message); }
+            if (error) return alert(error.message);
+            alert(accept ? "Offer accepted. Your placement is confirmed." : "Offer declined. The offer lock has been released.");
+        } catch {
+            alert("Could not confirm the decision. Refresh your offers to check the result.");
+        } finally {
+            setResponding(false);
+        }
+    };
+
+    const downloadOfferLetter = async (offerId: string) => {
+        const { data, error } = await supabase.rpc("read_offer_letter", { p_offer_id: offerId });
+        if (error || !data) return alert("Offer letter unavailable. Please contact the placement office.");
+        const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "offer-letter.pdf";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
     };
 
     // ─── Shared input styling ──────────────────────────────────────
@@ -370,14 +397,20 @@ export default function StudentDashboard() {
                         </div>
                     </div>
 
+                    {offerLoadError && (
+                        <p role="alert" className="text-red-700">Offers could not load. <button className="underline" onClick={fetchStudentData}>Retry</button></p>
+                    )}
+                    {profile.has_pending_offer && (
+                        <p className="rounded-lg bg-amber-50 p-4 text-amber-950">New applications are paused while your offer is pending. Declining releases the lock. Accepting closes all further applications, including higher tiers.</p>
+                    )}
                     {offers.length > 0 && (
                         <div className="space-y-4">
                             <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">🏆 Official Job Offers</h2>
                             {offers.map(offer => (
                                 <div key={offer.id} className={`p-6 rounded-xl border-l-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4 ${offer.accepted_by_student === true ? 'bg-green-50 border-green-500' : offer.accepted_by_student === false ? 'bg-red-50 border-red-500' : 'bg-white border-amber-400'}`}>
                                     <div>
-                                        <h3 className="text-lg font-bold text-gray-900">{offer.jobs.recruiters.company_name}</h3>
-                                        <p className="text-sm font-medium text-indigo-600">{offer.jobs.title}</p>
+                                        <h3 className="text-lg font-bold text-gray-900">{offer.jobs?.recruiters?.company_name ?? "Campus placement"}</h3>
+                                        <p className="text-sm font-medium text-indigo-600">{offer.jobs?.title}</p>
                                         <div className="mt-2 flex gap-3 text-sm font-bold">
                                             <span className="text-gray-900">💰 {offer.offered_ctc} LPA</span>
                                             <span className="text-gray-500 uppercase bg-gray-200 px-2 py-0.5 rounded">{offer.tier}</span>
@@ -385,11 +418,11 @@ export default function StudentDashboard() {
                                     </div>
 
                                     <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-                                        <a href={offer.offer_letter_url} target="_blank" rel="noreferrer" className="text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-4 py-2.5 rounded-lg text-sm font-bold w-full sm:w-auto text-center transition">📄 View Offer Letter</a>
+                                        <button onClick={() => downloadOfferLetter(offer.id)} className="text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-4 py-2.5 rounded-lg text-sm font-bold">Download offer letter</button>
                                         {offer.accepted_by_student === null ? (
                                             <div className="flex gap-2 w-full sm:w-auto">
-                                                <button onClick={() => handleOfferResponse(offer.id, true, offer.tier)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm transition flex-1">Accept</button>
-                                                <button onClick={() => handleOfferResponse(offer.id, false, offer.tier)} className="bg-red-100 hover:bg-red-200 text-red-700 px-5 py-2.5 rounded-lg text-sm font-bold transition flex-1">Decline</button>
+                                                <button disabled={responding} onClick={() => handleOfferResponse(offer.id, true)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm transition flex-1">Accept</button>
+                                                <button disabled={responding} onClick={() => handleOfferResponse(offer.id, false)} className="bg-red-100 hover:bg-red-200 text-red-700 px-5 py-2.5 rounded-lg text-sm font-bold transition flex-1">Decline</button>
                                             </div>
                                         ) : offer.accepted_by_student === true ? (
                                             <span className="bg-green-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold cursor-default w-full sm:w-auto text-center">✓ Accepted</span>
@@ -459,12 +492,16 @@ export default function StudentDashboard() {
                                         else if (appStatus === "shortlisted") { btnClass += "bg-yellow-50 text-yellow-700 border-yellow-200"; btnText = "⭐ Status: Shortlisted"; }
                                         else if (appStatus === "interviewing") { btnClass += "bg-purple-50 text-purple-700 border-purple-200"; btnText = "🗣️ Status: Interviewing"; }
                                         else if (appStatus === "offered") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "🎉 Status: Offered"; }
+                                        else if (appStatus === "accepted") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "Offer accepted"; }
+                                        else if (appStatus === "declined") { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = "Offer declined"; }
                                         else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
                                         else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
                                     } else if (isClosed || blockReason) {
                                         btnClass += "bg-gray-100 text-gray-400 cursor-not-allowed border-transparent";
                                         btnText = "Ineligible";
                                         if (isClosed) btnText = "Applications closed";
+                                        else if (profile.has_pending_offer) btnText = "Offer pending";
+                                        else if (profile.is_placed) btnText = "Already placed";
                                         else if (!profile.academic_verified_at && !profile.is_blacklisted) btnText = "Verification pending";
                                     } else {
                                         btnClass += "bg-indigo-600 hover:bg-indigo-700 text-white border-transparent";

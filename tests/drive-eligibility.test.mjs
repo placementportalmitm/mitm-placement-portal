@@ -8,6 +8,8 @@ const student = {
     branch: "Mechanical Engineering",
     department: "Computer Science and Engineering",
     is_blacklisted: false,
+    is_placed: false,
+    has_pending_offer: false,
     academic_verified_at: "2026-12-05T00:00:00Z",
 };
 const drive = {
@@ -15,6 +17,16 @@ const drive = {
     max_backlogs_allowed: 1,
     allowed_departments: ["Mechanical Engineering"],
 };
+
+test("a pending or accepted offer locks every tier, and a decline restores normal eligibility", () => {
+    for (const tier of ["Mass", "Core", "Dream", "Super Dream", "dream", "non_dream", "mass_recruitment"]) {
+        const job = { ...drive, tier };
+        const pending = { ...student, has_pending_offer: true };
+        assert.match(applicationBlockReason(pending, job), /pending offer/);
+        assert.match(applicationBlockReason({ ...student, is_placed: true }, job), /already placed/);
+        assert.equal(applicationBlockReason({ ...pending, has_pending_offer: false }, job), null);
+    }
+});
 
 test("eligible grades still require TPO verification", () => {
     assert.match(applicationBlockReason({ ...student, academic_verified_at: null }, drive), /TPO verification/);

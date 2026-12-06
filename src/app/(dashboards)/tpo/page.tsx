@@ -26,6 +26,8 @@ interface Student {
     active_backlogs: number;
     academic_verified_at: string | null;
     is_placed: boolean;
+    has_pending_offer: boolean;
+    placement_offers: { accepted_by_student: boolean | null }[];
     current_offer_tier: string | null;
     is_blacklisted: boolean;
 }
@@ -39,7 +41,7 @@ interface Job {
     recruiters?: { company_name: string } | null;
 }
 
-const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,is_placed,current_offer_tier,is_blacklisted";
+const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
 
 async function readStudentDirectory(): Promise<Student[]> {
     const students: Student[] = [];
@@ -148,14 +150,18 @@ export default function TPODashboard() {
 
     const handleToggleBlacklist = async (studentId: string, currentStatus: boolean) => {
         const newStatus = !currentStatus;
-        const { error } = await supabase.from("students").update({ is_blacklisted: newStatus }).eq("id", studentId).select("id").single();
+        const { error } = await supabase.rpc("set_student_restriction", {
+            p_student_id: studentId, p_blacklisted: newStatus, p_placed: null, p_tier: null,
+        });
         if (error) alert("Failed to update blacklist status: " + error.message);
         else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_blacklisted: newStatus } : s));
     };
 
     const handlePlacementUpdate = async (studentId: string, isPlaced: boolean, tier: string | null) => {
         const finalTier = isPlaced ? tier : null;
-        const { error } = await supabase.from("students").update({ is_placed: isPlaced, current_offer_tier: finalTier }).eq("id", studentId).select("id").single();
+        const { error } = await supabase.rpc("set_student_restriction", {
+            p_student_id: studentId, p_blacklisted: null, p_placed: isPlaced, p_tier: finalTier,
+        });
         if (error) alert("Failed to update placement status: " + error.message);
         else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_placed: isPlaced, current_offer_tier: finalTier } : s));
     };
@@ -283,12 +289,15 @@ export default function TPODashboard() {
                                                     <input
                                                         type="checkbox"
                                                         checked={student.is_placed}
+                                                        aria-label="Manually mark student as placed"
+                                                        disabled={student.has_pending_offer || student.placement_offers.some(offer => offer.accepted_by_student)}
                                                         onChange={(e) => handlePlacementUpdate(student.id, e.target.checked, student.current_offer_tier || "Mass")}
                                                         className="h-4 w-4 text-indigo-600 rounded"
                                                     />
                                                     {student.is_placed && (
                                                         <select
                                                             value={student.current_offer_tier || ""}
+                                                            disabled={student.placement_offers.some(offer => offer.accepted_by_student)}
                                                             onChange={(e) => handlePlacementUpdate(student.id, true, e.target.value)}
                                                             className="text-xs font-bold rounded border-gray-300 py-1"
                                                         >
@@ -298,7 +307,7 @@ export default function TPODashboard() {
                                                             <option value="Super Dream">Super Dream</option>
                                                         </select>
                                                     )}
-                                                    {!student.is_placed && <span className="text-sm text-gray-500">Unplaced</span>}
+                                                    {!student.is_placed && <span className="text-sm text-gray-500">{student.has_pending_offer ? "Offer pending" : "Unplaced"}</span>}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4">
