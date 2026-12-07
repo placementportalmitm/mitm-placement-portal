@@ -3,11 +3,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { matchingEmbedding } from "@/lib/matching-embedding";
+import { DocumentDownload, DocumentInput } from "@/components/student-document";
+import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
 import { useRouter } from "next/navigation";
 
-interface StudentProfile {
+interface StudentProfile extends StudentDocuments {
     id: string;
     full_name: string;
     usn: string;
@@ -19,10 +21,6 @@ interface StudentProfile {
     active_backlogs: number;
     tenth_percentage: number | null;
     twelfth_percentage: number | null;
-    resume_url: string | null;
-    tenth_marks_url: string | null;
-    twelfth_marks_url: string | null;
-    degree_marks_url: string | null;
     extracted_skills_text: string | null;
     is_placed: boolean;
     has_pending_offer: boolean;
@@ -144,15 +142,6 @@ export default function StudentDashboard() {
     const [skillsText, setSkillsText] = useState("");
     const [tenthPercentage, setTenthPercentage] = useState("");
     const [twelfthPercentage, setTwelfthPercentage] = useState("");
-    const [resumeUrlInput, setResumeUrlInput] = useState("");
-    const [tenthUrlInput, setTenthUrlInput] = useState("");
-    const [twelfthUrlInput, setTwelfthUrlInput] = useState("");
-    const [degreeUrlInput, setDegreeUrlInput] = useState("");
-
-    const [resumeFile, setResumeFile] = useState<File | null>(null);
-    const [tenthFile, setTenthFile] = useState<File | null>(null);
-    const [twelfthFile, setTwelfthFile] = useState<File | null>(null);
-    const [degreeFile, setDegreeFile] = useState<File | null>(null);
 
     const [loading, setLoading] = useState(false);
 
@@ -199,10 +188,6 @@ export default function StudentDashboard() {
             setSkillsText(studentData.extracted_skills_text || "");
             setTenthPercentage(studentData.tenth_percentage?.toString() || "");
             setTwelfthPercentage(studentData.twelfth_percentage?.toString() || "");
-            setResumeUrlInput(studentData.resume_url || "");
-            setTenthUrlInput(studentData.tenth_marks_url || "");
-            setTwelfthUrlInput(studentData.twelfth_marks_url || "");
-            setDegreeUrlInput(studentData.degree_marks_url || "");
 
             const { data: jobsData } = await supabase.from("jobs").select("*, recruiters(company_name, company_website)").eq("is_active", true).order("created_at", { ascending: false });
             if (jobsData) setJobs(jobsData as Job[]);
@@ -241,16 +226,7 @@ export default function StudentDashboard() {
         router.push("/login");
     };
 
-    const uploadDocument = async (file: File | null, pathSuffix: string, userId: string) => {
-        if (!file) return null;
-        const fileExt = file.name.split(".").pop();
-        const fileName = `${userId}-${pathSuffix}-${Math.random()}.${fileExt}`;
-        await supabase.storage.from("resumes").upload(fileName, file);
-        const { data } = supabase.storage.from("resumes").getPublicUrl(fileName);
-        return data.publicUrl;
-    };
-
-    const handleSaveProfile = async (e: React.FormEvent) => {
+    const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
         // Mark all fields touched so any remaining errors become visible
@@ -261,17 +237,24 @@ export default function StudentDashboard() {
             return;
         }
 
+        if (loading) return;
+        const form = new FormData(e.currentTarget);
+        const uploaded: Partial<Record<DocumentField, string>> = {};
+        const replaced: string[] = [];
         setLoading(true);
-        const { data: authData } = await supabase.auth.getUser();
-        if (!authData.user) return;
-
         try {
+            const { data: authData } = await supabase.auth.getUser();
+            if (!authData.user || (profile && profile.id !== authData.user.id)) {
+                throw new Error("Your session changed. Sign in again before saving.");
+            }
+            for (const field of documentFields) {
+                const file = form.get(field);
+                if (!(file instanceof File) || !file.name) continue;
+                uploaded[field] = await uploadStudentDocument(authData.user.id, field, file);
+                const previous = profile?.[field];
+                if (previous) replaced.push(previous);
+            }
             const embedding = await matchingEmbedding(skillsText);
-
-            const finalResumeUrl = resumeFile ? await uploadDocument(resumeFile, "resume", authData.user.id) : (resumeUrlInput || null);
-            const finalTenthUrl = tenthFile ? await uploadDocument(tenthFile, "10th-marks", authData.user.id) : (tenthUrlInput || null);
-            const finalTwelfthUrl = twelfthFile ? await uploadDocument(twelfthFile, "12th-marks", authData.user.id) : (twelfthUrlInput || null);
-            const finalDegreeUrl = degreeFile ? await uploadDocument(degreeFile, "degree-marks", authData.user.id) : (degreeUrlInput || null);
 
             const { error: upsertError } = await supabase.from("students").upsert({
                 id: authData.user.id,
@@ -287,19 +270,21 @@ export default function StudentDashboard() {
                 twelfth_percentage: twelfthPercentage ? parseFloat(twelfthPercentage) : null,
                 extracted_skills_text: skillsText || null,
                 ...(embedding || skillsText !== profile?.extracted_skills_text ? { skills_embedding: embedding } : {}),
-                resume_url: finalResumeUrl,
-                tenth_marks_url: finalTenthUrl,
-                twelfth_marks_url: finalTwelfthUrl,
-                degree_marks_url: finalDegreeUrl,
+                ...uploaded,
             });
 
             if (upsertError) throw new Error(upsertError.message);
-
+            await discardUnusedUploads(replaced);
             await fetchStudentData();
             setIsEditing(false);
             setTouched({});
-        } catch (err: any) { alert("Error saving profile: " + err.message); }
-        setLoading(false);
+        } catch (error) {
+            await discardUnusedUploads(Object.values(uploaded));
+            alert(error instanceof Error ? error.message : "Profile save failed. Please retry.");
+            return;
+        } finally {
+            setLoading(false);
+        }
     };
 
     const handleApply = async (job: Job) => {
@@ -462,9 +447,12 @@ export default function StudentDashboard() {
                         </div>
 
                         <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
-                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">Verified Documents</h3>
-                            <div className="mt-4 pt-3 border-t border-gray-100">
-                                {profile.resume_url ? <a href={profile.resume_url} target="_blank" rel="noreferrer" className="text-indigo-600 text-sm font-bold hover:underline flex items-center">📄 View Main Resume</a> : <span className="text-sm text-gray-400">No Resume</span>}
+                            <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-4">Private documents</h3>
+                            <div className="mt-4 pt-3 border-t border-gray-100 space-y-2">
+                                {documentFields.map(field => <DocumentDownload key={field} field={field} path={profile[field]} />)}
+                                {!documentFields.some(field => profile[field]) && (
+                                    <p className="text-sm text-gray-500">Add PDFs in Edit Profile.</p>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -693,6 +681,7 @@ export default function StudentDashboard() {
                     {/* ── Section 3: Documents ── */}
                     <div>
                         <h3 className="text-lg font-semibold text-gray-900 mb-2">3. Historical Academics & Documents</h3>
+                        <p className="text-sm text-gray-600 mb-4">Upload PDFs up to 5 MB each. Approved recruiters can download your résumé for drives you apply to. Approved placement officers can review your marks cards. Choose a file to replace a saved PDF.</p>
                         <div className="space-y-4">
 
                             {/* 10th */}
@@ -714,10 +703,7 @@ export default function StudentDashboard() {
                                         <FieldError show={!!touched.tenth && errors.tenth} msg={VALIDATION.percentage.hint} />
                                     </div>
                                 </div>
-                                <div className="flex gap-4">
-                                    <input type="url" placeholder="Paste URL link here..." value={tenthUrlInput} onChange={(e) => setTenthUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
-                                    <input type="file" accept=".pdf" onChange={(e) => setTenthFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
-                                </div>
+                                <DocumentInput field="tenth_marks_url" path={profile?.tenth_marks_url ?? null} disabled={loading} />
                             </div>
 
                             {/* 12th */}
@@ -739,28 +725,19 @@ export default function StudentDashboard() {
                                         <FieldError show={!!touched.twelfth && errors.twelfth} msg={VALIDATION.percentage.hint} />
                                     </div>
                                 </div>
-                                <div className="flex gap-4">
-                                    <input type="url" placeholder="Paste URL link here..." value={twelfthUrlInput} onChange={(e) => setTwelfthUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
-                                    <input type="file" accept=".pdf" onChange={(e) => setTwelfthFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
-                                </div>
+                                <DocumentInput field="twelfth_marks_url" path={profile?.twelfth_marks_url ?? null} disabled={loading} />
                             </div>
 
                             {/* Degree */}
                             <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
                                 <label className="block text-sm font-bold text-gray-700 mb-3">Degree Marks Cards</label>
-                                <div className="flex gap-4">
-                                    <input type="url" placeholder="Paste URL link here..." value={degreeUrlInput} onChange={(e) => setDegreeUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
-                                    <input type="file" accept=".pdf" onChange={(e) => setDegreeFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
-                                </div>
+                                <DocumentInput field="degree_marks_url" path={profile?.degree_marks_url ?? null} disabled={loading} />
                             </div>
 
                             {/* Resume */}
                             <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
                                 <label className="block text-sm font-bold text-gray-700 mb-3">Current Resume</label>
-                                <div className="flex gap-4">
-                                    <input type="url" placeholder="Paste URL link here..." value={resumeUrlInput} onChange={(e) => setResumeUrlInput(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900" />
-                                    <input type="file" accept=".pdf" onChange={(e) => setResumeFile(e.target.files?.[0] || null)} className="w-full text-sm text-gray-500" />
-                                </div>
+                                <DocumentInput field="resume_url" path={profile?.resume_url ?? null} disabled={loading} />
                             </div>
                         </div>
                     </div>

@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { DocumentDownload } from "@/components/student-document";
+import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
@@ -16,7 +18,7 @@ interface Recruiter {
     approval_reviewed_at: string | null;
 }
 
-interface Student {
+interface Student extends Omit<StudentDocuments, "resume_url"> {
     id: string;
     full_name: string;
     usn: string;
@@ -41,7 +43,7 @@ interface Job {
     recruiters?: { company_name: string } | null;
 }
 
-const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
+const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
 
 async function readStudentDirectory(): Promise<Student[]> {
     const students: Student[] = [];
@@ -268,6 +270,9 @@ export default function TPODashboard() {
                                                 <div>{student.branch?.trim() || student.department?.trim() || "Branch missing"}</div>
                                                 <div>CGPA: {student.cgpa}</div>
                                                 <div>Active backlogs: {student.active_backlogs}</div>
+                                                {academicFields.map(field => (
+                                                    <DocumentDownload key={field} field={field} path={student[field]} />
+                                                ))}
                                             </td>
                                             <td className="px-6 py-4 text-sm">
                                                 {student.academic_verified_at ? (

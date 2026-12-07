@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import { DocumentDownload } from "@/components/student-document";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
@@ -388,8 +389,8 @@ export default function HRDashboard() {
                                                     <td className="px-6 py-4 whitespace-nowrap">
                                                         <div className="font-bold text-gray-900">{app.student?.full_name || "Profile Hidden/Deleted"}</div>
                                                         <div className="text-sm text-gray-500">{app.student?.usn || "N/A"} • {app.student?.branch || "N/A"}</div>
-                                                        {app.student?.resume_url && (
-                                                            <a href={app.student.resume_url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline text-xs font-bold mt-1 inline-block">📄 View PDF</a>
+                                                        {profile && hasRecruiterApproval(profile) && (
+                                                            <DocumentDownload field="resume_url" path={app.student?.resume_url ?? null} />
                                                         )}
                                                     </td>
                                                     <td className="px-6 py-4 whitespace-nowrap">
