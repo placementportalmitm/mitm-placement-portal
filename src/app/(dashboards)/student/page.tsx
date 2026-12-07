@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { DocumentDownload, DocumentInput } from "@/components/student-document";
+import { DriveDetails, type StudentDrive as Job } from "@/components/drive-details";
 import { ResumeGenerator } from "@/components/resume-generator";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
@@ -32,42 +33,18 @@ interface StudentProfile extends StudentDocuments {
     academic_verified_at: string | null;
 }
 
-interface Job {
-    id: string;
-    recruiter_id: string;
-    title: string;
-    description: string;
-    location: string | null;
-    ctc_lpa: number;
-    tier: string;
-    min_cgpa: number;
-    max_backlogs_allowed: number;
-    allowed_departments: string[] | null;
-    deadline: string;
-    is_active: boolean;
-    created_at: string;
-    recruiters?: {
-        company_name: string;
-        company_website: string | null;
-    } | null;
-}
-
 interface Offer {
     id: string;
+    job_id: string;
     offered_ctc: number;
     tier: string;
     accepted_by_student: boolean | null;
-    jobs: { title: string; recruiters: { company_name: string } | null } | null;
+    jobs: { title: string } | null;
 }
 
 function acceptsApplications(job: Job, now: number) {
     return job.is_active && Date.parse(job.deadline) > now;
 }
-
-const deadlineFormat = new Intl.DateTimeFormat(undefined, {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "numeric", minute: "2-digit", timeZoneName: "short",
-});
 
 // ─── Validation helpers ────────────────────────────────────────────
 const VALIDATION = {
@@ -128,7 +105,7 @@ export default function StudentDashboard() {
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
     const [now, setNow] = useDriveClock(jobs);
-    const [applicationsMap, setApplicationsMap] = useState<Record<string, string>>({});
+    const [driveLoadError, setDriveLoadError] = useState(false);
     const [offers, setOffers] = useState<Offer[]>([]);
     const [responding, setResponding] = useState(false);
     const [offerLoadError, setOfferLoadError] = useState(false);
@@ -198,18 +175,12 @@ export default function StudentDashboard() {
             setTenthPercentage(studentData.tenth_percentage?.toString() || "");
             setTwelfthPercentage(studentData.twelfth_percentage?.toString() || "");
 
-            const { data: jobsData } = await supabase.from("jobs").select("*, recruiters(company_name, company_website)").eq("is_active", true).order("created_at", { ascending: false });
-            if (jobsData) setJobs(jobsData as Job[]);
-
-            const { data: appsData } = await supabase.from("applications").select("job_id, status").eq("student_id", authData.user.id);
-            if (appsData) {
-                const map: Record<string, string> = {};
-                appsData.forEach((app) => { map[app.job_id] = app.status; });
-                setApplicationsMap(map);
-            }
+            const { data: jobsData, error: jobsError } = await supabase.rpc("student_campus_drives");
+            setDriveLoadError(Boolean(jobsError));
+            setJobs(jobsError ? [] : (jobsData ?? []) as Job[]);
 
             const { data: offersData, error: offersError } = await supabase.from("placement_offers")
-                .select("id, offered_ctc, tier, accepted_by_student, jobs(title, recruiters(company_name))")
+                .select("id, job_id, offered_ctc, tier, accepted_by_student, jobs(title)")
                 .eq("student_id", authData.user.id).order("issued_at", { ascending: false });
             setOfferLoadError(Boolean(offersError));
             setOffers((offersData ?? []) as unknown as Offer[]);
@@ -326,7 +297,7 @@ export default function StudentDashboard() {
         } else if (applyError) {
             alert("Failed to apply: " + applyError.message);
         } else if (applyData) {
-            setApplicationsMap((prev) => ({ ...prev, [job.id]: "applied" }));
+            setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, application_status: "applied" } : drive));
             alert(applyData.match_score == null ? "Applied successfully. Match unavailable." : "Applied successfully!");
         }
     };
@@ -403,7 +374,7 @@ export default function StudentDashboard() {
                             {offers.map(offer => (
                                 <div key={offer.id} className={`p-6 rounded-xl border-l-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4 ${offer.accepted_by_student === true ? 'bg-green-50 border-green-500' : offer.accepted_by_student === false ? 'bg-red-50 border-red-500' : 'bg-white border-amber-400'}`}>
                                     <div>
-                                        <h3 className="text-lg font-bold text-gray-900">{offer.jobs?.recruiters?.company_name ?? "Campus placement"}</h3>
+                                        <h3 className="text-lg font-bold text-gray-900">{jobs.find(job => job.id === offer.job_id)?.company_name ?? "Campus placement"}</h3>
                                         <p className="text-sm font-medium text-indigo-600">{offer.jobs?.title}</p>
                                         <div className="mt-2 flex gap-3 text-sm font-bold">
                                             <span className="text-gray-900">💰 {offer.offered_ctc} LPA</span>
@@ -472,13 +443,17 @@ export default function StudentDashboard() {
                     <hr className="border-gray-200" />
 
                     <div>
-                        <h2 className="text-xl font-bold text-gray-900 mb-4">Active Campus Drives</h2>
-                        {jobs.length === 0 ? (
-                            <div className="bg-white rounded-xl p-8 text-center text-gray-500 border">No active hiring drives posted yet. Check back soon!</div>
+                        <h2 className="text-xl font-bold text-gray-900 mb-4">Campus Drives</h2>
+                        {driveLoadError ? (
+                            <p role="alert" className="rounded-xl border border-red-200 bg-white p-5 text-red-700">
+                                Campus drives could not load. <button className="font-semibold underline" onClick={fetchStudentData}>Retry</button>
+                            </p>
+                        ) : jobs.length === 0 ? (
+                            <div className="bg-white rounded-xl p-8 text-center text-gray-600 border">No campus drives are available to you yet.</div>
                         ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 {jobs.map((job) => {
-                                    const appStatus = applicationsMap[job.id];
+                                    const appStatus = job.application_status;
                                     const hasApplied = Boolean(appStatus);
                                     const isClosed = !acceptsApplications(job, now);
                                     const blockReason = applicationBlockReason(profile, job);
@@ -497,7 +472,7 @@ export default function StudentDashboard() {
                                         else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
                                         else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
                                     } else if (isClosed || blockReason) {
-                                        btnClass += "bg-gray-100 text-gray-400 cursor-not-allowed border-transparent";
+                                        btnClass += "bg-gray-100 text-gray-600 cursor-not-allowed border-transparent";
                                         btnText = "Ineligible";
                                         if (isClosed) btnText = "Applications closed";
                                         else if (profile.has_pending_offer) btnText = "Offer pending";
@@ -508,20 +483,8 @@ export default function StudentDashboard() {
                                     }
 
                                     return (
-                                        <div key={job.id} className="bg-white rounded-xl p-6 shadow-sm border border-gray-100 flex flex-col justify-between space-y-4">
-                                            <div>
-                                                <div className="flex justify-between items-start gap-2">
-                                                    <div>
-                                                        <h3 className="text-lg font-bold text-gray-900">{job.title}</h3>
-                                                        <p className="text-sm font-semibold text-indigo-600">{job.recruiters?.company_name}</p>
-                                                    </div>
-                                                    <span className="text-xs bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full font-bold uppercase">{job.tier}</span>
-                                                </div>
-                                                <div className="mt-4 text-sm text-gray-600 space-y-1">
-                                                    <p>💰 <span className="font-semibold text-gray-900">{job.ctc_lpa} LPA</span></p>
-                                                    <p>📅 Deadline: {deadlineFormat.format(new Date(job.deadline))}</p>
-                                                </div>
-                                            </div>
+                                        <article key={job.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                                            <DriveDetails job={job} closed={isClosed} />
 
                                             {!hasApplied && !isClosed && blockReason && (
                                                 <p className="text-sm text-gray-600">{blockReason}</p>
@@ -529,7 +492,7 @@ export default function StudentDashboard() {
                                             <button onClick={() => handleApply(job)} disabled={hasApplied || isClosed || Boolean(blockReason)} className={btnClass}>
                                                 {btnText}
                                             </button>
-                                        </div>
+                                        </article>
                                     );
                                 })}
                             </div>
