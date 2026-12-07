@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { DocumentDownload, DocumentInput } from "@/components/student-document";
+import { ResumeGenerator } from "@/components/resume-generator";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
@@ -11,6 +12,7 @@ import { useRouter } from "next/navigation";
 
 interface StudentProfile extends StudentDocuments {
     id: string;
+    email: string;
     full_name: string;
     usn: string;
     department: string;
@@ -177,7 +179,7 @@ export default function StudentDashboard() {
         }
 
         if (studentData) {
-            setProfile(studentData);
+            setProfile({ ...studentData, email: authData.user.email ?? "" });
             setFullName(studentData.full_name || "");
             setUsn(studentData.usn || "");
             setPhoneNumber(studentData.phone_number || "");
@@ -448,6 +450,9 @@ export default function StudentDashboard() {
 
                         <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
                             <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-4">Private documents</h3>
+                            <ResumeGenerator key={profile.id} profile={profile} onSaved={path =>
+                                setProfile(current => current?.id === profile.id ? { ...current, resume_url: path } : current)
+                            } />
                             <div className="mt-4 pt-3 border-t border-gray-100 space-y-2">
                                 {documentFields.map(field => <DocumentDownload key={field} field={field} path={profile[field]} />)}
                                 {!documentFields.some(field => profile[field]) && (
