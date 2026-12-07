@@ -82,7 +82,10 @@ export default function Login() {
                         <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="new-password" className="appearance-none rounded-md relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
                     </div>
 
-                    {error && <div className="text-sm text-red-600 font-medium">{error}</div>}
+                    <div className="text-right text-sm">
+                        <Link href="/forgot-password" className="font-medium text-indigo-700 hover:underline">Forgot password?</Link>
+                    </div>
+                    {error && <div role="alert" className="text-sm text-red-600 font-medium">{error}</div>}
 
                     <button type="submit" disabled={loading} className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400">
                         {loading ? "Logging in..." : "Log in"}

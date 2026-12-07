@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import { getDashboardPath } from "@/lib/portal-access";
 import { DocumentDownload } from "@/components/student-document";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { compareSkills, parseSkills } from "@/lib/skill-matching";
@@ -112,6 +113,12 @@ export default function HRDashboard() {
 
         if (!authData.user) {
             router.replace("/login");
+            return;
+        }
+
+        const destination = await getDashboardPath(authData.user.id).catch(() => "/login");
+        if (destination !== "/hr") {
+            router.replace(destination);
             return;
         }
 

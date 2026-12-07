@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { DocumentDownload, DocumentInput } from "@/components/student-document";
 import { ResumeGenerator } from "@/components/resume-generator";
@@ -169,6 +170,12 @@ export default function StudentDashboard() {
 
         if (!authData.user) {
             router.replace("/login");
+            return;
+        }
+
+        const destination = await getDashboardPath(authData.user.id).catch(() => "/login");
+        if (destination !== "/student") {
+            router.replace(destination);
             return;
         }
 
