@@ -1,4 +1,4 @@
--- Staging only. Run after student_campus_drive_details, with all test records rolled back.
+-- Staging only. Run after require_complete_application_profile, with all test records rolled back.
 BEGIN;
 DO $setup$
 DECLARE
@@ -18,18 +18,49 @@ BEGIN
             VALUES(account,'QA Recruiter','Fixture Company','HR','https://example.org/careers');
         ELSE
             INSERT INTO public.students(id,full_name,usn,department,cgpa,skills_embedding)
-            VALUES(account,'Fixture Student',CASE WHEN who='student' THEN 'QA00000091' ELSE 'QA00000092' END,
+            VALUES(account,'Fixture Student',CASE WHEN who='student' THEN '4MH23CS091' ELSE '4MH23CS092' END,
                 'CSE',8,array_fill(1::real,ARRAY[3072])::extensions.vector);
         END IF;
     END LOOP;
     PERFORM set_config('qa.drive', gen_random_uuid()::text,true);
     PERFORM set_config('qa.hidden', gen_random_uuid()::text,true);
+    -- Synthetic Storage metadata only, rolled back with the QA accounts.
+    PERFORM set_config('request.jwt.claim.sub',current_setting('qa.student'),true);
+    INSERT INTO storage.objects(bucket_id,name,owner_id,metadata)
+    SELECT 'student-documents',current_setting('qa.student')||'/'||kind||'/'||current_setting('qa.student')||'.pdf',
+           current_setting('qa.student'),'{"size":2048,"mimetype":"application/pdf"}'::jsonb
+    FROM unnest(ARRAY['resume','tenth','twelfth','degree']) AS f(kind);
+    UPDATE public.students SET current_semester=6,tenth_percentage=90,twelfth_percentage=85,
+        resume_url=id::text||'/resume/'||id::text||'.pdf',
+        tenth_marks_url=id::text||'/tenth/'||id::text||'.pdf',
+        twelfth_marks_url=id::text||'/twelfth/'||id::text||'.pdf',
+        degree_marks_url=id::text||'/degree/'||id::text||'.pdf'
+    WHERE id=current_setting('qa.student')::uuid;
+    -- Check for stale links and invalid file metadata after an otherwise valid save.
+    BEGIN
+        UPDATE storage.objects SET metadata='{"size":5242881,"mimetype":"application/pdf"}'::jsonb
+            WHERE bucket_id='student-documents' AND owner_id=current_setting('qa.student') AND name LIKE '%/tenth/%';
+        UPDATE storage.objects SET metadata='{"size":80,"mimetype":"text/plain"}'::jsonb
+            WHERE bucket_id='student-documents' AND owner_id=current_setting('qa.student') AND name LIKE '%/twelfth/%';
+        UPDATE storage.objects SET owner_id=current_setting('qa.peer')
+            WHERE bucket_id='student-documents' AND owner_id=current_setting('qa.student') AND name LIKE '%/degree/%';
+        UPDATE storage.objects SET name=name||'.moved'
+            WHERE bucket_id='student-documents' AND owner_id=current_setting('qa.student') AND name LIKE '%/resume/%';
+        IF public.student_application_gaps() IS DISTINCT FROM ARRAY[
+            'Class 10 marks card','Class 12 marks card','Degree marks cards','Résumé'
+        ] THEN RAISE EXCEPTION 'Invalid or stale PDFs counted as complete'; END IF;
+        RAISE SQLSTATE 'PQA01';
+    EXCEPTION WHEN SQLSTATE 'PQA01' THEN NULL; END;
 END;
 $setup$;
 
 SET LOCAL ROLE anon;
 DO $anonymous$
 BEGIN
+    BEGIN
+        PERFORM public.student_application_gaps();
+        RAISE EXCEPTION 'Anonymous profile check allowed';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     BEGIN
         PERFORM * FROM public.student_campus_drives();
         RAISE EXCEPTION 'Signed-out company lookup';
@@ -49,12 +80,13 @@ DECLARE
     drive uuid := current_setting('qa.drive')::uuid;
     hidden uuid := current_setting('qa.hidden')::uuid;
     score numeric;
+    item record;
 BEGIN
     PERFORM set_config('request.jwt.claim.sub', current_setting('qa.tpo'),true);
     PERFORM public.review_recruiter(hr,true);
     PERFORM public.review_recruiter(current_setting('qa.other_hr')::uuid,true);
-    PERFORM public.verify_student_academics(student,'QA00000091',8,0,'CSE');
-    PERFORM public.verify_student_academics(current_setting('qa.peer')::uuid,'QA00000092',8,0,'CSE');
+    PERFORM public.verify_student_academics(student,'4MH23CS091',8,0,'CSE');
+    PERFORM public.verify_student_academics(current_setting('qa.peer')::uuid,'4MH23CS092',8,0,'CSE');
     PERFORM set_config('request.jwt.claim.sub',hr::text,true);
     INSERT INTO public.jobs(id,recruiter_id,title,description,ctc_lpa,tier,allowed_departments,deadline,is_active,location,required_skills,requirement_embedding)
     VALUES(drive,hr,'Example','QA',5,'Mass','{CSE}',now()+interval '1 day',true,'Mysuru','{SQL,React}',array_fill(1::real,ARRAY[3072])::extensions.vector),
@@ -74,9 +106,46 @@ BEGIN
         OR EXISTS(SELECT FROM recruvia_private.drive_company(hidden)) THEN RAISE EXCEPTION 'Hidden company disclosed'; END IF;
     IF NOT EXISTS(SELECT FROM public.jobs WHERE id=drive) OR EXISTS(SELECT FROM public.jobs WHERE id=hidden)
         OR EXISTS(SELECT FROM public.recruiters WHERE id=hr) THEN RAISE EXCEPTION 'Student drive visibility'; END IF;
+    IF public.student_application_gaps() IS DISTINCT FROM '{}'::text[] THEN
+        RAISE EXCEPTION 'A complete profile was blocked';
+    END IF;
+    -- Roll back each edit independently so the next case starts complete.
+    FOR item IN SELECT * FROM (VALUES
+        ('current_semester',NULL,'Current semester'), ('current_semester',9,'Current semester'),
+        ('tenth_percentage',NULL,'Class 10 percentage'), ('tenth_percentage',-1,'Class 10 percentage'),
+        ('twelfth_percentage',NULL,'Class 12 percentage'), ('twelfth_percentage',101,'Class 12 percentage'),
+        ('tenth_marks_url',NULL,'Class 10 marks card'), ('twelfth_marks_url',NULL,'Class 12 marks card'),
+        ('degree_marks_url',NULL,'Degree marks cards'), ('resume_url',NULL,'Résumé')
+    ) AS examples(field, value, label)
+    LOOP
+        BEGIN
+            EXECUTE format('UPDATE public.students SET %I = %L WHERE id = $1',item.field,item.value) USING student;
+            IF public.student_application_gaps() IS DISTINCT FROM ARRAY[item.label] THEN
+                RAISE EXCEPTION 'Incorrect checklist for %',item.field;
+            END IF;
+            INSERT INTO public.applications(student_id,job_id) VALUES(student,drive);
+            RAISE EXCEPTION 'Incomplete application accepted: %',item.field;
+        EXCEPTION WHEN SQLSTATE 'PPC01' THEN NULL; END;
+    END LOOP;
+    BEGIN
+        UPDATE public.students SET resume_url=tenth_marks_url WHERE id=student;
+        RAISE EXCEPTION 'Wrong document category accepted';
+    EXCEPTION WHEN SQLSTATE 'PDC01' THEN NULL; END;
+    BEGIN
+        UPDATE public.students SET resume_url=current_setting('qa.peer')||'/resume/'||student::text||'.pdf' WHERE id=student;
+        RAISE EXCEPTION 'Foreign PDF accepted';
+    EXCEPTION WHEN SQLSTATE 'PDC01' THEN NULL; END;
+    BEGIN
+        UPDATE public.students SET usn=' ' WHERE id=student;
+        IF NOT ('Valid USN'=ANY(public.student_application_gaps())) THEN RAISE EXCEPTION 'Blank USN accepted'; END IF;
+        INSERT INTO public.applications(student_id,job_id) VALUES(student,drive);
+        RAISE EXCEPTION 'Unverified edit accepted';
+    EXCEPTION WHEN SQLSTATE 'PJV01' THEN NULL; END;
+    UPDATE public.students SET current_semester=8,tenth_percentage=0,twelfth_percentage=100 WHERE id=student;
     INSERT INTO public.applications(student_id,job_id) VALUES(student,drive) RETURNING match_score INTO score;
     IF score IS DISTINCT FROM 100 THEN RAISE EXCEPTION 'Vector scoring failed: %',score; END IF;
-    UPDATE public.students SET skills_embedding=NULL WHERE id=student;
+    -- Completing a new application must not freeze or delete previous applications.
+    UPDATE public.students SET skills_embedding=NULL, resume_url=NULL WHERE id=student;
     IF NOT EXISTS(SELECT FROM public.applications WHERE job_id=drive AND match_score IS NULL) THEN RAISE EXCEPTION 'Match refresh'; END IF;
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.peer'),true);
     IF EXISTS(SELECT FROM public.applications WHERE job_id=drive) OR EXISTS(SELECT FROM public.students WHERE id=student)

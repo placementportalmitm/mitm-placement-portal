@@ -32,6 +32,16 @@ test("eligible grades still require TPO verification", () => {
     assert.match(applicationBlockReason({ ...student, academic_verified_at: null }, drive), /TPO verification/);
 });
 
+test("the saved profile check must succeed and be complete before applying", () => {
+    assert.match(applicationBlockReason(student, drive, null), /Retry/);
+    for (const item of ["Class 10 percentage", "Class 12 marks card", "Degree marks cards", "Résumé"]) {
+        assert.match(applicationBlockReason(student, drive, [item]), /missing items/);
+    }
+    assert.match(applicationBlockReason({ ...student, has_pending_offer: true }, drive, ["Résumé"]), /pending offer/);
+    assert.match(applicationBlockReason({ ...student, academic_verified_at: null }, drive, []), /TPO verification/);
+    assert.equal(applicationBlockReason(student, drive, []), null);
+});
+
 test("CGPA and backlog cutoffs are inclusive, including 10.00 and zero backlogs", () => {
     assert.equal(applicationBlockReason(student, drive), null);
     assert.equal(applicationBlockReason(

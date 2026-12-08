@@ -84,7 +84,7 @@ const VALIDATION = {
     },
     percentage: {
         test: (v: string) => {
-            if (v === "") return true; // optional
+            if (v === "") return true; // Allow draft saves. Supabase requires both marks when applying.
             const n = parseFloat(v);
             return !isNaN(n) && n >= 0 && n <= 100;
         },
@@ -98,6 +98,11 @@ function FieldError({ show, msg }: { show: boolean; msg: string }) {
     return <p className="mt-1 text-xs text-red-500">{msg}</p>;
 }
 
+async function loadProfileGaps(): Promise<string[] | null> {
+    const { data, error } = await supabase.rpc("student_application_gaps");
+    return !error && Array.isArray(data) && data.every(item => typeof item === "string") ? data : null;
+}
+
 export default function StudentDashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
@@ -106,6 +111,7 @@ export default function StudentDashboard() {
     const [jobs, setJobs] = useState<Job[]>([]);
     const [now, setNow] = useDriveClock(jobs);
     const [driveLoadError, setDriveLoadError] = useState(false);
+    const [profileGaps, setProfileGaps] = useState<string[] | null>(null);
     const [offers, setOffers] = useState<Offer[]>([]);
     const [responding, setResponding] = useState(false);
     const [offerLoadError, setOfferLoadError] = useState(false);
@@ -175,7 +181,10 @@ export default function StudentDashboard() {
             setTenthPercentage(studentData.tenth_percentage?.toString() || "");
             setTwelfthPercentage(studentData.twelfth_percentage?.toString() || "");
 
-            const { data: jobsData, error: jobsError } = await supabase.rpc("student_campus_drives");
+            const [gaps, { data: jobsData, error: jobsError }] = await Promise.all([
+                loadProfileGaps(), supabase.rpc("student_campus_drives"),
+            ]);
+            setProfileGaps(gaps);
             setDriveLoadError(Boolean(jobsError));
             setJobs(jobsError ? [] : (jobsData ?? []) as Job[]);
 
@@ -274,7 +283,7 @@ export default function StudentDashboard() {
             setNow(clickedAt);
             return alert("Applications closed");
         }
-        const blockReason = applicationBlockReason(profile, job);
+        const blockReason = applicationBlockReason(profile, job, profileGaps);
         if (blockReason) return alert(blockReason);
 
         const { data: applyData, error: applyError } = await supabase.from("applications").insert({
@@ -288,6 +297,9 @@ export default function StudentDashboard() {
         } else if (applyError?.code === "PLO01") {
             await fetchStudentData();
             alert(applyError.message);
+        } else if (applyError?.code === "PPC01") {
+            await fetchStudentData();
+            alert("Your profile changed. Review the missing items before applying.");
         } else if (applyError?.code === "PJV01") {
             await fetchStudentData();
             alert("Your academic details need TPO verification before you can apply.");
@@ -428,9 +440,10 @@ export default function StudentDashboard() {
 
                         <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
                             <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-4">Private documents</h3>
-                            <ResumeGenerator key={profile.id} profile={profile} onSaved={path =>
-                                setProfile(current => current?.id === profile.id ? { ...current, resume_url: path } : current)
-                            } />
+                            <ResumeGenerator key={profile.id} profile={profile} onSaved={async path => {
+                                setProfile(current => current?.id === profile.id ? { ...current, resume_url: path } : current);
+                                setProfileGaps(await loadProfileGaps());
+                            }} />
                             <div className="mt-4 pt-3 border-t border-gray-100 space-y-2">
                                 {documentFields.map(field => <DocumentDownload key={field} field={field} path={profile[field]} />)}
                                 {!documentFields.some(field => profile[field]) && (
@@ -440,7 +453,33 @@ export default function StudentDashboard() {
                         </div>
                     </div>
 
-                    <hr className="border-gray-200" />
+                    {profileGaps === null ? (
+                        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+                            We couldn’t check your profile. Applications are paused.{" "}
+                            <button type="button" className="font-semibold underline" onClick={fetchStudentData}>Retry profile check</button>
+                        </p>
+                    ) : profileGaps.length > 0 ? (
+                        <section aria-labelledby="application-checklist" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <h2 id="application-checklist" className="text-lg font-bold">Complete your profile to apply</h2>
+                                <button type="button" onClick={() => setIsEditing(true)}
+                                    className="rounded-lg bg-amber-950 px-4 py-2 text-sm font-semibold text-white">Update profile</button>
+                            </div>
+                            <p className="mt-1 text-sm">Add or correct these items. You can still browse drives and track existing applications.</p>
+                            <ul className="mt-3 grid list-inside list-disc gap-x-4 gap-y-1 text-sm font-medium sm:grid-cols-2 lg:grid-cols-3">
+                                {profileGaps.map(item => <li key={item}>{item}</li>)}
+                            </ul>
+                            {profileGaps.includes("Résumé") && (
+                                <p className="mt-3 text-sm">For your résumé, upload a PDF or choose <strong>Generate résumé</strong> under Private documents and save it for applications.</p>
+                            )}
+                        </section>
+                    ) : (
+                        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
+                            Academic details and all four PDFs are on file. {profile.academic_verified_at
+                                ? "Check each drive’s eligibility criteria below."
+                                : "TPO verification is still required before you can apply."}
+                        </p>
+                    )}
 
                     <div>
                         <h2 className="text-xl font-bold text-gray-900 mb-4">Campus Drives</h2>
@@ -456,7 +495,7 @@ export default function StudentDashboard() {
                                     const appStatus = job.application_status;
                                     const hasApplied = Boolean(appStatus);
                                     const isClosed = !acceptsApplications(job, now);
-                                    const blockReason = applicationBlockReason(profile, job);
+                                    const blockReason = applicationBlockReason(profile, job, profileGaps);
 
                                     let btnClass = "w-full py-2.5 px-4 rounded-lg font-bold text-sm transition shadow-sm ";
                                     let btnText = "Apply Now";
@@ -477,6 +516,8 @@ export default function StudentDashboard() {
                                         if (isClosed) btnText = "Applications closed";
                                         else if (profile.has_pending_offer) btnText = "Offer pending";
                                         else if (profile.is_placed) btnText = "Already placed";
+                                        else if (!profile.is_blacklisted && profileGaps === null) btnText = "Profile check unavailable";
+                                        else if (!profile.is_blacklisted && profileGaps?.length) btnText = "Profile incomplete";
                                         else if (!profile.academic_verified_at && !profile.is_blacklisted) btnText = "Verification pending";
                                     } else {
                                         btnClass += "bg-indigo-600 hover:bg-indigo-700 text-white border-transparent";
@@ -656,7 +697,10 @@ export default function StudentDashboard() {
                     {/* ── Section 3: Documents ── */}
                     <div>
                         <h3 className="text-lg font-semibold text-gray-900 mb-2">3. Historical Academics & Documents</h3>
-                        <p className="text-sm text-gray-600 mb-4">Upload PDFs up to 5 MB each. Approved recruiters can download your résumé for drives you apply to. Approved placement officers can review your marks cards. Choose a file to replace a saved PDF.</p>
+                        <p className="mb-2 text-sm font-medium text-indigo-800">
+                            To apply, enter both school percentages and save all four PDFs. You can save your progress now and return later.
+                        </p>
+                        <p className="mb-4 text-sm text-gray-600">Each PDF can be up to 5 MB. Combine your degree marks cards into one PDF. You can also generate a résumé after saving your profile. Approved recruiters for your applications can view your résumé. Approved TPOs can review your marks cards.</p>
                         <div className="space-y-4">
 
                             {/* 10th */}
@@ -669,6 +713,7 @@ export default function StudentDashboard() {
                                             step="0.01"
                                             min="0"
                                             max="100"
+                                            aria-label="Class 10 percentage"
                                             value={tenthPercentage}
                                             onChange={(e) => setTenthPercentage(e.target.value)}
                                             onBlur={() => markTouched("tenth")}
@@ -691,6 +736,7 @@ export default function StudentDashboard() {
                                             step="0.01"
                                             min="0"
                                             max="100"
+                                            aria-label="Class 12 percentage"
                                             value={twelfthPercentage}
                                             onChange={(e) => setTwelfthPercentage(e.target.value)}
                                             onBlur={() => markTouched("twelfth")}
@@ -727,7 +773,7 @@ export default function StudentDashboard() {
                                 : "bg-indigo-600 hover:bg-indigo-700 text-white disabled:bg-indigo-400"
                         }`}
                     >
-                        {loading ? "Saving Profile Data & AI Embeddings..." : "Save Complete Profile"}
+                        {loading ? "Saving profile…" : "Save profile"}
                     </button>
                 </form>
             </div>

@@ -15,10 +15,14 @@ type DriveRequirements = {
     allowed_departments: string[] | null;
 };
 
-export function applicationBlockReason(student: StudentAcademics, job: DriveRequirements): string | null {
+export function applicationBlockReason(
+    student: StudentAcademics, job: DriveRequirements, profileGaps: readonly string[] | null = [],
+): string | null {
     if (student.has_pending_offer) return "Respond to your pending offer before applying to another drive.";
     if (student.is_placed) return "You are already placed. Further applications are closed.";
     if (student.is_blacklisted !== false) return "Your profile is restricted from applying.";
+    if (profileGaps === null) return "Retry the profile check before applying.";
+    if (profileGaps.length) return "Complete the missing items listed above before applying.";
     if (!student.academic_verified_at) return "Your CGPA, backlogs and branch are awaiting TPO verification.";
 
     if (!Number.isFinite(job.min_cgpa) || job.min_cgpa < 0 || job.min_cgpa > 10

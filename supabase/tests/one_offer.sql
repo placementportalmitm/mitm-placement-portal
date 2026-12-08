@@ -17,11 +17,23 @@ BEGIN
     INSERT INTO public.recruiters(id, full_name, company_name, designation)
     VALUES (recruiter, 'Test HR', 'Example Company', 'Recruiter');
     INSERT INTO public.students(id, full_name, usn, department, cgpa)
-    VALUES (applicant, 'Test Student', 'QA00000001', 'CSE', 8);
+    VALUES (applicant, 'Test Student', '4MH23CS001', 'CSE', 8);
     PERFORM set_config('qa.tpo', tpo::text, true);
     PERFORM set_config('qa.hr', recruiter::text, true);
     PERFORM set_config('qa.student', applicant::text, true);
     PERFORM set_config('qa.other_student', other_student::text, true);
+    -- Synthetic Storage metadata only, rolled back with the QA accounts.
+    PERFORM set_config('request.jwt.claim.sub',current_setting('qa.student'),true);
+    INSERT INTO storage.objects(bucket_id,name,owner_id,metadata)
+    SELECT 'student-documents',current_setting('qa.student')||'/'||kind||'/'||current_setting('qa.student')||'.pdf',
+           current_setting('qa.student'),'{"size":2048,"mimetype":"application/pdf"}'::jsonb
+    FROM unnest(ARRAY['resume','tenth','twelfth','degree']) AS f(kind);
+    UPDATE public.students SET current_semester=6,tenth_percentage=90,twelfth_percentage=85,
+        resume_url=id::text||'/resume/'||id::text||'.pdf',
+        tenth_marks_url=id::text||'/tenth/'||id::text||'.pdf',
+        twelfth_marks_url=id::text||'/twelfth/'||id::text||'.pdf',
+        degree_marks_url=id::text||'/degree/'||id::text||'.pdf'
+    WHERE id=current_setting('qa.student')::uuid;
 END;
 $fixtures$;
 
@@ -42,7 +54,7 @@ DECLARE
 BEGIN
     PERFORM set_config('request.jwt.claim.sub', current_setting('qa.tpo'), true);
     PERFORM public.review_recruiter(hr, true);
-    PERFORM public.verify_student_academics(student, 'QA00000001', 8, 0, 'CSE');
+    PERFORM public.verify_student_academics(student, '4MH23CS001', 8, 0, 'CSE');
     PERFORM public.set_student_restriction(student, NULL, true, 'Core');
     PERFORM public.set_student_restriction(student, NULL, false, NULL);
     PERFORM set_config('request.jwt.claim.sub', hr::text, true);
