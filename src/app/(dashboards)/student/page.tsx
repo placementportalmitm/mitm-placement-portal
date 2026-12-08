@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { MyApplications } from "@/components/my-applications";
+import { stageNames, type StudentApplication } from "@/lib/application-history";
 import { supabase } from "@/lib/supabase";
 import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
@@ -147,7 +149,36 @@ export default function StudentDashboard() {
     };
     const hasErrors = Object.values(errors).some(Boolean);
 
+    const [applications, setApplications] = useState<StudentApplication[] | null>(null);
+    const activityRequest = useRef(0);
+    const refreshActivity = useCallback(async (studentId: string) => {
+        const request = ++activityRequest.current;
+        const [history, drives, offerResult, placement] = await Promise.all([
+            supabase.from("applications")
+                .select(`id, job_id, status, applied_at, interview_at, interview_round, interview_location, interview_note,
+                    application_events(id, kind, status, recorded_at, interview_at, interview_round, interview_location, interview_note)`)
+                .eq("student_id", studentId).order("applied_at", { ascending: false }),
+            supabase.rpc("student_campus_drives"),
+            supabase.from("placement_offers")
+                .select("id, job_id, offered_ctc, tier, accepted_by_student, jobs(title)")
+                .eq("student_id", studentId).order("issued_at", { ascending: false }),
+            supabase.from("students").select("is_placed, has_pending_offer, current_offer_tier").eq("id", studentId).single(),
+        ]);
+        if (activityRequest.current !== request) return;
+        setApplications(history.error ? null : history.data as StudentApplication[]);
+        setDriveLoadError(Boolean(drives.error));
+        setJobs(drives.error ? [] : (drives.data ?? []) as Job[]);
+        setOfferLoadError(Boolean(offerResult.error));
+        setOffers((offerResult.data ?? []) as unknown as Offer[]);
+        const flags = placement.data;
+        if (flags) setProfile(prev => prev?.id === studentId && (
+            prev.is_placed !== flags.is_placed || prev.has_pending_offer !== flags.has_pending_offer ||
+            prev.current_offer_tier !== flags.current_offer_tier
+        ) ? { ...prev, ...flags } : prev);
+    }, []);
+
     const fetchStudentData = useCallback(async () => {
+        activityRequest.current++;
         setFetching(true);
         const { data: authData } = await supabase.auth.getUser();
 
@@ -181,21 +212,11 @@ export default function StudentDashboard() {
             setTenthPercentage(studentData.tenth_percentage?.toString() || "");
             setTwelfthPercentage(studentData.twelfth_percentage?.toString() || "");
 
-            const [gaps, { data: jobsData, error: jobsError }] = await Promise.all([
-                loadProfileGaps(), supabase.rpc("student_campus_drives"),
-            ]);
+            const [gaps] = await Promise.all([loadProfileGaps(), refreshActivity(authData.user.id)]);
             setProfileGaps(gaps);
-            setDriveLoadError(Boolean(jobsError));
-            setJobs(jobsError ? [] : (jobsData ?? []) as Job[]);
-
-            const { data: offersData, error: offersError } = await supabase.from("placement_offers")
-                .select("id, job_id, offered_ctc, tier, accepted_by_student, jobs(title)")
-                .eq("student_id", authData.user.id).order("issued_at", { ascending: false });
-            setOfferLoadError(Boolean(offersError));
-            setOffers((offersData ?? []) as unknown as Offer[]);
         }
         setFetching(false);
-    }, [router]);
+    }, [router, refreshActivity]);
 
     useEffect(() => {
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -204,7 +225,7 @@ export default function StudentDashboard() {
                     router.replace("/login");
                     return;
                 }
-                fetchStudentData();
+                if (event !== "TOKEN_REFRESHED") void fetchStudentData();
             }
         );
         return () => { subscription.unsubscribe(); };
@@ -310,6 +331,7 @@ export default function StudentDashboard() {
             alert("Failed to apply: " + applyError.message);
         } else if (applyData) {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, application_status: "applied" } : drive));
+            void refreshActivity(profile.id);
             alert(applyData.match_score == null ? "Applied successfully. Match unavailable." : "Applied successfully!");
         }
     };
@@ -368,7 +390,8 @@ export default function StudentDashboard() {
                             </div>
                             <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
                         </div>
-                        <div className="flex gap-3">
+                    <div className="flex flex-wrap gap-3">
+                        <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>
                             <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">✏️ Edit Profile</button>
                             <button onClick={handleLogout} className="px-4 py-2.5 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
                         </div>
@@ -381,7 +404,7 @@ export default function StudentDashboard() {
                         <p className="rounded-lg bg-amber-50 p-4 text-amber-950">New applications are paused while your offer is pending. Declining releases the lock. Accepting closes all further applications, including higher tiers.</p>
                     )}
                     {offers.length > 0 && (
-                        <div className="space-y-4">
+                        <div id="official-offers" className="space-y-4">
                             <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">🏆 Official Job Offers</h2>
                             {offers.map(offer => (
                                 <div key={offer.id} className={`p-6 rounded-xl border-l-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4 ${offer.accepted_by_student === true ? 'bg-green-50 border-green-500' : offer.accepted_by_student === false ? 'bg-red-50 border-red-500' : 'bg-white border-amber-400'}`}>
@@ -481,6 +504,9 @@ export default function StudentDashboard() {
                         </p>
                     )}
 
+                    <MyApplications key={profile.id} studentId={profile.id} applications={applications}
+                        jobs={jobs} refresh={refreshActivity} />
+
                     <div>
                         <h2 className="text-xl font-bold text-gray-900 mb-4">Campus Drives</h2>
                         {driveLoadError ? (
@@ -509,7 +535,7 @@ export default function StudentDashboard() {
                                         else if (appStatus === "accepted") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "Offer accepted"; }
                                         else if (appStatus === "declined") { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = "Offer declined"; }
                                         else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
-                                        else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${appStatus}`; }
+                                        else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${stageNames[appStatus!] ?? appStatus}`; }
                                     } else if (isClosed || blockReason) {
                                         btnClass += "bg-gray-100 text-gray-600 cursor-not-allowed border-transparent";
                                         btnText = "Ineligible";

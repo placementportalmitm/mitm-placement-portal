@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import { InterviewEditor } from "@/components/interview-editor";
+import type { Interview } from "@/lib/application-history";
 import { getDashboardPath } from "@/lib/portal-access";
 import { DocumentDownload } from "@/components/student-document";
 import { matchingEmbedding } from "@/lib/matching-embedding";
@@ -9,6 +11,10 @@ import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
+
+function isFutureDeadline(deadline: Date) {
+    return deadline.getTime() > Date.now();
+}
 
 interface RecruiterProfile {
     id: string;
@@ -30,7 +36,8 @@ interface Job {
     required_skills: string[];
 }
 
-interface Application {
+interface Application extends Interview {
+    updated_at: string;
     id: string;
     status: string;
     match_score: number | null;
@@ -239,8 +246,8 @@ export default function HRDashboard() {
                 setShowNewJobForm(false);
                 await fetchHRData();
             }
-        } catch (err: any) {
-            setError("Failed to post job: " + err.message);
+        } catch (err) {
+            setError("Failed to post job: " + (err instanceof Error ? err.message : "Please try again."));
         }
 
         setLoading(false);
@@ -249,7 +256,7 @@ export default function HRDashboard() {
     const reopenDrive = async (event: React.FormEvent<HTMLFormElement>, job: Job) => {
         event.preventDefault();
         const newDeadline = new Date(String(new FormData(event.currentTarget).get("deadline")));
-        if (!(newDeadline.getTime() > Date.now())) {
+        if (!isFutureDeadline(newDeadline)) {
             setError("Choose a future application deadline.");
             return;
         }
@@ -276,7 +283,7 @@ export default function HRDashboard() {
         setLoadingApplicants(true);
         const { data, error } = await supabase
             .from("applications")
-            .select(`id, status, match_score, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
+            .select(`id, status, match_score, updated_at, interview_at, interview_round, interview_location, interview_note, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
             .eq("job_id", job.id)
             .order("match_score", { ascending: false, nullsFirst: false })
             .order("applied_at")
@@ -288,9 +295,26 @@ export default function HRDashboard() {
         setLoadingApplicants(false);
     };
 
-    const handleStatusChange = async (applicationId: string, newStatus: string) => {
+    const updateApplication = async (app: Application, change: { status: string } | Interview) => {
+        const request = applicantRequest.current;
+        const { data, error } = await supabase.from("applications").update(change)
+            .eq("id", app.id).eq("updated_at", app.updated_at)
+            .select("id, status, updated_at, interview_at, interview_round, interview_location, interview_note").single();
+        if (request !== applicantRequest.current) return;
+        if (error) {
+            if (error.code === "PGRST116" && selectedJob) {
+                alert("This application changed or is no longer available. Review the refreshed list.");
+                void fetchApplicants(selectedJob);
+            } else {
+                alert("Could not update application. " + error.message);
+            }
+            return;
+        }
+        setApplicants(prev => prev.map(item => item.id === app.id ? { ...item, ...data } : item));
+    };
+
+    const handleStatusChange = async (app: Application, newStatus: string) => {
         if (newStatus === "offered") {
-            const app = applicants.find(a => a.id === applicationId);
             if (app && app.student) {
                 setOfferCtc(selectedJob?.ctc_lpa.toString() || "");
                 setOfferFile(null);
@@ -299,14 +323,7 @@ export default function HRDashboard() {
             return;
         }
 
-        const { error } = await supabase.from("applications").update({ status: newStatus })
-            .eq("id", applicationId).select("id").single();
-
-        if (error) {
-            alert("Failed to update status: " + error.message);
-        } else {
-            setApplicants(prev => prev.map(app => app.id === applicationId ? { ...app, status: newStatus } : app));
-        }
+        await updateApplication(app, { status: newStatus });
     };
 
     const handleIssueOffer = async (e: React.FormEvent) => {
@@ -417,18 +434,22 @@ export default function HRDashboard() {
                                                     <td className="px-6 py-4 whitespace-nowrap">
                                                         <select
                                                             value={app.status}
-                                                            onChange={(e) => handleStatusChange(app.id, e.target.value)}
+                                                            aria-label="Recruitment stage"
+                                                            onChange={(e) => handleStatusChange(app, e.target.value)}
                                                             disabled={!hasRecruiterApproval(profile) || ["offered", "accepted", "declined"].includes(app.status)}
                                                             className={`text-sm font-bold rounded-md px-3 py-1.5 border-0 cursor-pointer ${app.status === 'applied' ? 'bg-gray-100 text-gray-700' :
                                                                     app.status === 'shortlisted' ? 'bg-blue-100 text-blue-800' :
                                                                         app.status === 'interviewing' ? 'bg-purple-100 text-purple-800' :
-                                                                            app.status === 'offered' ? 'bg-green-100 text-green-800' :
-                                                                                'bg-red-100 text-red-800'
+                                                            ['offered', 'accepted'].includes(app.status) ? 'bg-green-100 text-green-800' :
+                                                            ['rejected', 'absent', 'declined'].includes(app.status) ? 'bg-red-100 text-red-800' : 'bg-indigo-50 text-indigo-800'
                                                                 }`}
                                                         >
                                                             <option value="applied">Applied</option>
                                                             <option value="shortlisted">Shortlisted</option>
+                                                            <option value="aptitude_cleared">Aptitude cleared</option>
                                                             <option value="interviewing">Interviewing</option>
+                                                            <option value="technical_cleared">Technical round cleared</option>
+                                                            <option value="hr_cleared">HR round cleared</option>
                                                             <option value="offered" disabled={!app.student || app.student.is_placed ||
                                                                 app.student.has_pending_offer || app.student.is_blacklisted ||
                                                                 !app.student.academic_verified_at || ["rejected", "absent"].includes(app.status)}>
@@ -437,7 +458,12 @@ export default function HRDashboard() {
                                                             {app.status === "accepted" && <option value="accepted">Accepted</option>}
                                                             {app.status === "declined" && <option value="declined">Declined</option>}
                                                             <option value="rejected">Rejected</option>
+                                                            <option value="absent">Absent</option>
                                                         </select>
+                                                        {hasRecruiterApproval(profile) && !["offered", "accepted", "declined", "rejected", "absent"].includes(app.status) && (
+                                                            <InterviewEditor key={app.updated_at} interview={app} name={app.student?.full_name}
+                                                                onSave={details => updateApplication(app, { ...details, status: "interviewing" })} />
+                                                        )}
                                                         {app.student && !["offered", "accepted", "declined"].includes(app.status) &&
                                                             (app.student.is_placed || app.student.has_pending_offer) && (
                                                                 <p className="mt-1 text-xs text-gray-600">
@@ -470,7 +496,7 @@ export default function HRDashboard() {
                             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                             {jobs.length === 0 ? (
                                 <div className="bg-white rounded-xl p-12 text-center text-gray-500 border border-gray-200 border-dashed">
-                                    You haven't posted any campus drives yet.
+                                    You haven’t posted any campus drives yet.
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

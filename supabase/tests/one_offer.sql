@@ -137,6 +137,11 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM public.applications WHERE id = first_app AND status::text = 'declined')
        OR NOT EXISTS (SELECT 1 FROM public.applications WHERE id = second_app AND status = 'accepted')
        THEN RAISE EXCEPTION 'Incorrect placement or history'; END IF;
+    IF (SELECT array_agg(status::text ORDER BY id) FROM public.application_events WHERE application_id=first_app)
+        IS DISTINCT FROM ARRAY['applied','shortlisted','offered','declined']
+        OR (SELECT array_agg(status::text ORDER BY id) FROM public.application_events WHERE application_id=second_app)
+        IS DISTINCT FROM ARRAY['applied','offered','accepted']
+        THEN RAISE EXCEPTION 'Offer history mismatch'; END IF;
     BEGIN
         PERFORM public.respond_to_placement_offer(second_offer, false);
         RAISE EXCEPTION 'Overturned acceptance';

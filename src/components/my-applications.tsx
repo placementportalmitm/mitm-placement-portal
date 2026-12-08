@@ -1,0 +1,121 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { eventTitle, finalStages, formatStageTime, stageNames, type StudentApplication } from "@/lib/application-history";
+import type { StudentDrive } from "./drive-details";
+
+type Props = {
+    studentId: string;
+    applications: StudentApplication[] | null;
+    jobs: StudentDrive[];
+    refresh: (studentId: string) => Promise<void>;
+};
+
+export function MyApplications({ studentId, applications, jobs, refresh }: Props) {
+    const [live, setLive] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        let connected = false;
+        const reload = () => { if (active) void refresh(studentId); };
+        const channel = supabase.channel("application-history-" + studentId)
+            .on("postgres_changes", {
+                event: "INSERT", schema: "public", table: "application_events", filter: "student_id=eq." + studentId,
+            }, reload)
+            .on("system", {}, message => {
+                // The channel can join before Postgres starts delivering changes.
+                if (!active || message.extension !== "postgres_changes") return;
+                connected = message.status === "ok";
+                setLive(connected);
+                if (connected) reload();
+            })
+            .subscribe(status => {
+                if (!active || status === "SUBSCRIBED") return;
+                connected = false;
+                setLive(false);
+            });
+        const onVisible = () => { if (!document.hidden) reload(); };
+        const fallback = window.setInterval(() => { if (!connected) onVisible(); }, 30000);
+        document.addEventListener("visibilitychange", onVisible);
+        window.addEventListener("online", reload);
+        return () => {
+            active = false;
+            window.clearInterval(fallback);
+            document.removeEventListener("visibilitychange", onVisible);
+            window.removeEventListener("online", reload);
+            void supabase.removeChannel(channel);
+        };
+    }, [studentId, refresh]);
+
+    const drives = new Map(jobs.map(job => [job.id, job]));
+    return (
+        <section id="my-applications" aria-labelledby="history-title" className="scroll-mt-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 id="history-title" className="text-xl font-bold text-gray-900">My Applications</h2>
+                <div className="flex items-center gap-3 text-xs">
+                    <span role="status" className={live && applications ? "text-emerald-800" : "text-slate-600"}>
+                        {applications && (live ? "● Live updates" : "Checking every 30 seconds")}
+                    </span>
+                    <button type="button" className="font-semibold text-indigo-700 hover:underline"
+                        onClick={() => void refresh(studentId)}>Refresh</button>
+                </div>
+            </div>
+            {!applications ? <p role="alert" className="text-red-800">Application history could not load. Please refresh.</p>
+                : !applications.length ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+                    No applications yet. Apply to a campus drive below to track your progress here.
+                </p> : (
+                    <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white shadow-sm" aria-live="polite">
+                        {applications.map(app => {
+                            const job = drives.get(app.job_id);
+                            const events = [...app.application_events].sort((a, b) => b.id - a.id);
+                            const latest = events[0];
+                            const color = app.status === "accepted" ? "bg-emerald-100 text-emerald-900"
+                                : finalStages.has(app.status) ? "bg-slate-100 text-slate-800"
+                                : app.status === "offered" ? "bg-amber-100 text-amber-900" : "bg-indigo-50 text-indigo-800";
+                            return (
+                                <div key={app.id} className="space-y-3 p-5 text-sm text-slate-700 [overflow-wrap:anywhere]">
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                        <div>
+                                            <p className="font-semibold text-indigo-700">{job?.company_name ?? "Campus placement"}</p>
+                                            <h3 className="mt-1 text-lg font-bold text-slate-900">{job?.title ?? "Campus drive"}</h3>
+                                            <p className="mt-1 text-xs text-slate-600">Applied {formatStageTime(app.applied_at)}</p>
+                                        </div>
+                                        <span className={"rounded-lg px-3 py-1.5 text-xs font-bold " + color}>
+                                            {finalStages.has(app.status) && "Final result · "}{stageNames[app.status] ?? app.status}
+                                        </span>
+                                    </div>
+                                    {app.status === "offered" && <a href="#official-offers" className="inline-block font-semibold text-indigo-700 underline">Review your offer</a>}
+                                    {app.status === "interviewing" && (
+                                        <div className="space-y-1 rounded-xl bg-indigo-50 p-4 text-indigo-950">
+                                            {app.interview_at ? <>
+                                                <p className="font-bold">{app.interview_round} · {formatStageTime(app.interview_at)}</p>
+                                                <p>{app.interview_location}</p>
+                                                {app.interview_note && <p className="whitespace-pre-wrap">{app.interview_note}</p>}
+                                            </> : <p>{latest?.kind === "cancelled" ? "Interview cancelled. Awaiting an update from HR." : "Interview details pending."}</p>}
+                                        </div>
+                                    )}
+                                    <details>
+                                        <summary className="cursor-pointer font-semibold text-indigo-700">
+                                            View timeline{latest && <span className="ml-2 inline-block text-xs font-normal text-slate-500">Updated {formatStageTime(latest.recorded_at)}</span>}
+                                        </summary>
+                                        <ol className="ml-1 mt-4 space-y-4 border-l border-indigo-200 pl-5">
+                                            {events.map(event => (
+                                                <li key={event.id} className="relative">
+                                                    <span aria-hidden="true" className="absolute -left-[25px] top-1.5 size-2 rounded-full bg-indigo-600" />
+                                                    <p className="font-semibold text-slate-900">{eventTitle(event)}</p>
+                                                    <time className="text-xs text-slate-500" dateTime={event.recorded_at}>{formatStageTime(event.recorded_at)}</time>
+                                                    {event.interview_at && <p className="mt-1">{event.interview_round} · {formatStageTime(event.interview_at)} · {event.interview_location}</p>}
+                                                    {event.interview_note && <p className="whitespace-pre-wrap">{event.interview_note}</p>}
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    </details>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+        </section>
+    );
+}

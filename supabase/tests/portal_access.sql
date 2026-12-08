@@ -1,4 +1,4 @@
--- Staging only. Run after require_complete_application_profile, with all test records rolled back.
+-- Staging only. Run after student_application_history, with all test records rolled back.
 BEGIN;
 DO $setup$
 DECLARE
@@ -144,10 +144,20 @@ BEGIN
     UPDATE public.students SET current_semester=8,tenth_percentage=0,twelfth_percentage=100 WHERE id=student;
     INSERT INTO public.applications(student_id,job_id) VALUES(student,drive) RETURNING match_score INTO score;
     IF score IS DISTINCT FROM 100 THEN RAISE EXCEPTION 'Vector scoring failed: %',score; END IF;
+    IF (SELECT count(*) FROM public.application_events WHERE student_id=student AND kind='submitted') <> 1
+        THEN RAISE EXCEPTION 'No submission event'; END IF;
+    BEGIN
+        INSERT INTO public.application_events(application_id,student_id,status,kind)
+            SELECT id,student,'accepted','stage' FROM public.applications WHERE job_id=drive;
+        RAISE EXCEPTION 'Student forged history';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    UPDATE public.applications SET status='interviewing' WHERE job_id=drive;
+    IF FOUND THEN RAISE EXCEPTION 'Student changed stage'; END IF;
     -- Completing a new application must not freeze or delete previous applications.
     UPDATE public.students SET skills_embedding=NULL, resume_url=NULL WHERE id=student;
     IF NOT EXISTS(SELECT FROM public.applications WHERE job_id=drive AND match_score IS NULL) THEN RAISE EXCEPTION 'Match refresh'; END IF;
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.peer'),true);
+    IF EXISTS(SELECT FROM public.application_events WHERE student_id=student) THEN RAISE EXCEPTION 'Peer can read timeline'; END IF;
     IF EXISTS(SELECT FROM public.applications WHERE job_id=drive) OR EXISTS(SELECT FROM public.students WHERE id=student)
         THEN RAISE EXCEPTION 'Peer data exposed'; END IF;
 
@@ -158,6 +168,24 @@ BEGIN
     IF NOT EXISTS(SELECT FROM public.applications WHERE job_id=drive)
         OR NOT EXISTS(SELECT FROM public.students WHERE id=student)
         OR EXISTS(SELECT FROM public.students WHERE id=current_setting('qa.peer')::uuid) THEN RAISE EXCEPTION 'Applicant scope'; END IF;
+    IF EXISTS(SELECT FROM public.application_events WHERE student_id=student) THEN RAISE EXCEPTION 'Timeline exposed to HR'; END IF;
+    BEGIN
+        UPDATE public.applications SET status='interviewing',interview_round='Technical',interview_location='Room 2',
+            interview_at=now()-interval '1 hour' WHERE job_id=drive;
+        RAISE EXCEPTION 'Past appointment allowed';
+    EXCEPTION WHEN SQLSTATE 'PIT01' THEN NULL; END;
+    UPDATE public.applications SET status='interviewing',interview_round='Technical',interview_location='Room 2',
+        interview_at=now()+interval '1 day' WHERE job_id=drive;
+    UPDATE public.applications SET interview_at=now()+interval '2 days' WHERE job_id=drive;
+    UPDATE public.applications SET interview_location='Room 3' WHERE job_id=drive;
+    UPDATE public.applications SET interview_location='Room 3' WHERE job_id=drive;
+    UPDATE public.applications SET interview_at=NULL,interview_round=NULL,interview_location=NULL WHERE job_id=drive;
+    UPDATE public.applications SET status='applied' WHERE job_id=drive;
+    PERFORM set_config('request.jwt.claim.sub',student::text,true);
+    IF (SELECT array_agg(kind ORDER BY id) FROM public.application_events WHERE student_id=student)
+        IS DISTINCT FROM ARRAY['submitted','scheduled','rescheduled','updated','cancelled','stage']
+        THEN RAISE EXCEPTION 'Interview history mismatch'; END IF;
+    PERFORM set_config('request.jwt.claim.sub',hr::text,true);
     BEGIN
         PERFORM public.review_recruiter(hr,true);
         RAISE EXCEPTION 'HR self-approval';
@@ -202,6 +230,7 @@ SET LOCAL ROLE authenticated;
 DO $inactive$
 BEGIN
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.student'),true);
+    IF EXISTS(SELECT FROM public.application_events) THEN RAISE EXCEPTION 'Inactive student can read timeline'; END IF;
     IF EXISTS(SELECT FROM public.student_campus_drives()) THEN RAISE EXCEPTION 'Inactive student sees listings'; END IF;
     IF EXISTS(SELECT FROM public.students) OR EXISTS(SELECT FROM public.applications) OR EXISTS(SELECT FROM public.jobs)
         THEN RAISE EXCEPTION 'Inactive account retained reads'; END IF;
