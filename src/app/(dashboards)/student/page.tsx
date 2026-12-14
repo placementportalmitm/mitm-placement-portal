@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { MyApplications } from "@/components/my-applications";
+import { NotificationCentre } from "@/components/notification-centre";
+import { disableAlerts } from "@/lib/browser-alerts";
 import { stageNames, type StudentApplication } from "@/lib/application-history";
 import { supabase } from "@/lib/supabase";
 import { getDashboardPath } from "@/lib/portal-access";
@@ -232,6 +234,7 @@ export default function StudentDashboard() {
     }, [router, fetchStudentData]);
 
     const handleLogout = async () => {
+        await disableAlerts().catch(() => undefined);
         await supabase.auth.signOut();
         router.push("/login");
     };
@@ -390,8 +393,9 @@ export default function StudentDashboard() {
                             </div>
                             <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
                         </div>
-                    <div className="flex flex-wrap gap-3">
-                        <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>
+                        <div className="flex flex-wrap gap-3">
+                            <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity} />
+                            <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>
                             <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">✏️ Edit Profile</button>
                             <button onClick={handleLogout} className="px-4 py-2.5 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
                         </div>
@@ -550,7 +554,7 @@ export default function StudentDashboard() {
                                     }
 
                                     return (
-                                        <article key={job.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                                        <article key={job.id} id={"drive-" + job.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                                             <DriveDetails job={job} closed={isClosed} />
 
                                             {!hasApplied && !isClosed && blockReason && (

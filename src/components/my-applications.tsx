@@ -74,7 +74,7 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                                 : finalStages.has(app.status) ? "bg-slate-100 text-slate-800"
                                 : app.status === "offered" ? "bg-amber-100 text-amber-900" : "bg-indigo-50 text-indigo-800";
                             return (
-                                <div key={app.id} className="space-y-3 p-5 text-sm text-slate-700 [overflow-wrap:anywhere]">
+                                <div key={app.id} id={"application-" + app.job_id} className="space-y-3 p-5 text-sm text-slate-700 [overflow-wrap:anywhere]">
                                     <div className="flex flex-wrap items-start justify-between gap-3">
                                         <div>
                                             <p className="font-semibold text-indigo-700">{job?.company_name ?? "Campus placement"}</p>

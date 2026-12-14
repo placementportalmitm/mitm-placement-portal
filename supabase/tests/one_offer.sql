@@ -110,6 +110,8 @@ BEGIN
         RAISE EXCEPTION 'Wrong student could respond';
     EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     PERFORM set_config('request.jwt.claim.sub', student::text, true);
+    IF (SELECT count(*) FROM public.student_notifications WHERE kind='offer' AND NOT is_read) <> 1
+        THEN RAISE EXCEPTION 'Expected a private placement offer notification'; END IF;
     IF public.read_offer_letter(first_offer) IS DISTINCT FROM letter THEN RAISE EXCEPTION 'PDF mismatch'; END IF;
     BEGIN
         UPDATE public.placement_offers SET offered_ctc = 100 WHERE id = first_offer;
