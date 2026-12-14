@@ -283,7 +283,7 @@ export default function HRDashboard() {
         setLoadingApplicants(true);
         const { data, error } = await supabase
             .from("applications")
-            .select(`id, status, match_score, updated_at, interview_at, interview_round, interview_location, interview_note, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
+            .select(`id, status, match_score, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
             .eq("job_id", job.id)
             .order("match_score", { ascending: false, nullsFirst: false })
             .order("applied_at")
@@ -295,13 +295,14 @@ export default function HRDashboard() {
         setLoadingApplicants(false);
     };
 
-    const updateApplication = async (app: Application, change: { status: string } | Interview) => {
+    const updateApplication = async (app: Application, change: { status: string } | Interview): Promise<"conflict" | void> => {
         const request = applicantRequest.current;
         const { data, error } = await supabase.from("applications").update(change)
             .eq("id", app.id).eq("updated_at", app.updated_at)
-            .select("id, status, updated_at, interview_at, interview_round, interview_location, interview_note").single();
+            .select("id, status, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note").single();
         if (request !== applicantRequest.current) return;
         if (error) {
+            if (error.code === "23P01" && "interview_at" in change) return "conflict";
             if (error.code === "PGRST116" && selectedJob) {
                 alert("This application changed or is no longer available. Review the refreshed list.");
                 void fetchApplicants(selectedJob);

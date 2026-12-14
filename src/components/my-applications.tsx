@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { eventTitle, finalStages, formatStageTime, stageNames, type StudentApplication } from "@/lib/application-history";
+import { useDriveClock } from "@/lib/use-drive-clock";
+import { activeInterviews, eventTitle, finalStages, formatInterviewTime, formatStageTime, stageNames, type StudentApplication } from "@/lib/application-history";
 import type { StudentDrive } from "./drive-details";
 
 type Props = {
@@ -49,6 +50,9 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
     }, [studentId, refresh]);
 
     const drives = new Map(jobs.map(job => [job.id, job]));
+    const [now] = useDriveClock((applications ?? []).flatMap(app =>
+        app.interview_end_at ? [{ deadline: app.interview_end_at }] : []));
+    const interviews = activeInterviews(applications ?? [], now);
     return (
         <section id="my-applications" aria-labelledby="history-title" className="scroll-mt-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -61,6 +65,23 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                         onClick={() => void refresh(studentId)}>Refresh</button>
                 </div>
             </div>
+            {interviews.length > 0 && (
+                <section aria-label="Interview schedule" className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
+                    <h3 className="font-bold text-indigo-950">Interview schedule</h3>
+                    <ol className="mt-2 divide-y divide-indigo-100 text-sm text-indigo-950">
+                        {interviews.map(app => {
+                            const drive = drives.get(app.job_id);
+                            return <li key={app.id} className="py-3 [overflow-wrap:anywhere]">
+                                <p className="font-bold">{formatInterviewTime(app.interview_at, app.interview_end_at)}</p>
+                                <a href={"#application-" + app.job_id} className="font-semibold text-indigo-700 hover:underline">
+                                    {[drive?.company_name, drive?.title, app.interview_round].filter(Boolean).join(" · ")}
+                                </a>
+                                <p>{app.interview_location}</p>
+                            </li>;
+                        })}
+                    </ol>
+                </section>
+            )}
             {!applications ? <p role="alert" className="text-red-800">Application history could not load. Please refresh.</p>
                 : !applications.length ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
                     No applications yet. Apply to a campus drive below to track your progress here.
@@ -89,7 +110,7 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                                     {app.status === "interviewing" && (
                                         <div className="space-y-1 rounded-xl bg-indigo-50 p-4 text-indigo-950">
                                             {app.interview_at ? <>
-                                                <p className="font-bold">{app.interview_round} · {formatStageTime(app.interview_at)}</p>
+                                                <p className="font-bold">{app.interview_round} · {formatInterviewTime(app.interview_at, app.interview_end_at)}</p>
                                                 <p>{app.interview_location}</p>
                                                 {app.interview_note && <p className="whitespace-pre-wrap">{app.interview_note}</p>}
                                             </> : <p>{latest?.kind === "cancelled" ? "Interview cancelled. Awaiting an update from HR." : "Interview details pending."}</p>}
@@ -105,7 +126,7 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                                                     <span aria-hidden="true" className="absolute -left-[25px] top-1.5 size-2 rounded-full bg-indigo-600" />
                                                     <p className="font-semibold text-slate-900">{eventTitle(event)}</p>
                                                     <time className="text-xs text-slate-500" dateTime={event.recorded_at}>{formatStageTime(event.recorded_at)}</time>
-                                                    {event.interview_at && <p className="mt-1">{event.interview_round} · {formatStageTime(event.interview_at)} · {event.interview_location}</p>}
+                                                    {event.interview_at && <p className="mt-1">{event.interview_round} · {formatInterviewTime(event.interview_at, event.interview_end_at)} · {event.interview_location}</p>}
                                                     {event.interview_note && <p className="whitespace-pre-wrap">{event.interview_note}</p>}
                                                 </li>
                                             ))}

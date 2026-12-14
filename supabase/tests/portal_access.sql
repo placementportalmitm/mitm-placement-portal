@@ -1,4 +1,4 @@
--- Staging only. Run after student_browser_alerts, with all test records rolled back.
+-- Staging only. Run after prevent_student_interview_clashes, with all test records rolled back.
 BEGIN;
 DO $setup$
 DECLARE
@@ -164,6 +164,85 @@ BEGIN
     INSERT INTO public.applications(student_id,job_id) VALUES(student,drive) RETURNING match_score INTO score;
     IF EXISTS(SELECT FROM public.student_notifications WHERE job_id=drive AND NOT is_read)
         THEN RAISE EXCEPTION 'Application kept a reminder unread'; END IF;
+    -- Isolate two approved employers interviewing the same student, then undo
+    -- this scenario so the existing application history tests start unchanged.
+    DECLARE
+        other_hr uuid := current_setting('qa.other_hr')::uuid;
+        other_drive uuid := gen_random_uuid();
+        first_app uuid;
+        second_app uuid;
+        start_at timestamptz := date_trunc('minute',now())+interval '3 days';
+        next_at timestamptz := start_at+interval '30 minutes';
+        slot record;
+        pick integer := 0;
+    BEGIN
+        SELECT id INTO STRICT first_app FROM public.applications WHERE job_id=drive;
+        PERFORM set_config('request.jwt.claim.sub',other_hr::text,true);
+        INSERT INTO public.jobs(id,recruiter_id,title,description,ctc_lpa,tier,allowed_departments,deadline,is_active)
+        VALUES(other_drive,other_hr,'Second company','QA',5,'Mass','{CSE}',now()+interval '2 days',true);
+        PERFORM set_config('request.jwt.claim.sub',student::text,true);
+        INSERT INTO public.applications(student_id,job_id) VALUES(student,other_drive) RETURNING id INTO second_app;
+        BEGIN
+            PERFORM * FROM public.interview_alternatives(second_app,start_at,next_at);
+            RAISE EXCEPTION 'Student could request suggestions';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+        PERFORM set_config('request.jwt.claim.sub',hr::text,true);
+        UPDATE public.applications SET status='interviewing',interview_round='Technical',interview_location='A',
+            interview_at=start_at, interview_end_at=next_at WHERE id=first_app;
+        IF NOT FOUND THEN RAISE EXCEPTION 'First booking missing'; END IF;
+        BEGIN
+            UPDATE public.applications SET interview_end_at=NULL WHERE id=first_app;
+            RAISE EXCEPTION 'Missing end accepted';
+        EXCEPTION WHEN SQLSTATE 'PIT02' THEN NULL; END;
+        BEGIN
+            UPDATE public.applications SET interview_end_at=start_at WHERE id=first_app;
+            RAISE EXCEPTION 'Empty range accepted';
+        EXCEPTION WHEN SQLSTATE 'PIT02' THEN NULL; END;
+        PERFORM set_config('request.jwt.claim.sub',other_hr::text,true);
+        BEGIN
+            PERFORM * FROM public.interview_alternatives(first_app,start_at,next_at);
+            RAISE EXCEPTION 'Wrong employer could request suggestions';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+        FOR slot IN SELECT * FROM (VALUES
+            (start_at,next_at),(start_at-interval '5 minutes',next_at+interval '10 minutes'),
+            (start_at+interval '5 minutes',next_at-interval '5 minutes'),
+            (start_at+interval '15 minutes',next_at+interval '15 minutes')
+        ) AS cases(begins,ends) LOOP
+            BEGIN
+                UPDATE public.applications SET status='interviewing',interview_round='HR',interview_location='B',
+                    interview_at=slot.begins,interview_end_at=slot.ends WHERE id=second_app;
+                RAISE EXCEPTION 'Overlapping interview accepted';
+            EXCEPTION WHEN exclusion_violation THEN NULL; END;
+        END LOOP;
+        FOR slot IN SELECT * FROM public.interview_alternatives(second_app,start_at,next_at) LOOP
+            IF slot.slot_start <> next_at + pick*interval '30 minutes' OR slot.slot_end-slot.slot_start<>interval '30 minutes'
+                THEN RAISE EXCEPTION 'Invalid alternative time'; END IF;
+            pick := pick+1;
+        END LOOP;
+        IF pick<>3 THEN RAISE EXCEPTION 'Expected three alternatives'; END IF;
+        UPDATE public.applications SET status='interviewing',interview_round='HR',interview_location='B',
+            interview_at=next_at,interview_end_at=next_at+interval '30 minutes' WHERE id=second_app;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Back-to-back slot not saved'; END IF;
+        PERFORM set_config('request.jwt.claim.sub',hr::text,true);
+        BEGIN
+            UPDATE public.applications SET interview_end_at=next_at+interval '1 minute' WHERE id=first_app;
+            RAISE EXCEPTION 'Extension over next interview accepted';
+        EXCEPTION WHEN exclusion_violation THEN NULL; END;
+        UPDATE public.applications SET interview_end_at=next_at-interval '1 minute' WHERE id=first_app;
+        PERFORM set_config('request.jwt.claim.sub',student::text,true);
+        IF (SELECT count(*) FROM public.student_notifications WHERE kind='interview')<>3 OR
+            NOT EXISTS (SELECT FROM public.application_events WHERE application_id=first_app AND kind='rescheduled'
+                AND interview_end_at=next_at-interval '1 minute') THEN RAISE EXCEPTION 'Invalid event history after conflict'; END IF;
+        PERFORM set_config('request.jwt.claim.sub',other_hr::text,true);
+        UPDATE public.applications SET interview_at=NULL,interview_end_at=NULL,interview_round=NULL,
+            interview_location=NULL WHERE id=second_app;
+        PERFORM set_config('request.jwt.claim.sub',hr::text,true);
+        UPDATE public.applications SET interview_end_at=next_at+interval '10 minutes' WHERE id=first_app;
+        UPDATE public.applications SET status='technical_cleared' WHERE id=first_app;
+        IF EXISTS (SELECT FROM public.applications WHERE id=first_app AND (interview_at IS NOT NULL OR interview_end_at IS NOT NULL))
+            THEN RAISE EXCEPTION 'Completed interview retained a reservation'; END IF;
+        RAISE SQLSTATE 'PQA09';
+    EXCEPTION WHEN SQLSTATE 'PQA09' THEN NULL; END;
     IF score IS DISTINCT FROM 100 THEN RAISE EXCEPTION 'Vector scoring failed: %',score; END IF;
     IF (SELECT count(*) FROM public.application_events WHERE student_id=student AND kind='submitted') <> 1
         THEN RAISE EXCEPTION 'No submission event'; END IF;
@@ -199,11 +278,11 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'PIT01' THEN NULL; END;
     UPDATE public.applications SET status='shortlisted' WHERE job_id=drive;
     UPDATE public.applications SET status='interviewing',interview_round='Technical',interview_location='Room 2',
-        interview_at=now()+interval '1 day' WHERE job_id=drive;
-    UPDATE public.applications SET interview_at=now()+interval '2 days' WHERE job_id=drive;
+        interview_at=now()+interval '1 day',interview_end_at=now()+interval '1 day 30 minutes' WHERE job_id=drive;
+    UPDATE public.applications SET interview_at=now()+interval '2 days',interview_end_at=now()+interval '2 days 30 minutes' WHERE job_id=drive;
     UPDATE public.applications SET interview_location='Room 3' WHERE job_id=drive;
     UPDATE public.applications SET interview_location='Room 3' WHERE job_id=drive;
-    UPDATE public.applications SET interview_at=NULL,interview_round=NULL,interview_location=NULL WHERE job_id=drive;
+    UPDATE public.applications SET interview_at=NULL,interview_end_at=NULL,interview_round=NULL,interview_location=NULL WHERE job_id=drive;
     UPDATE public.applications SET status='applied' WHERE job_id=drive;
     PERFORM set_config('request.jwt.claim.sub',student::text,true);
     IF (SELECT count(*) FROM public.student_notifications WHERE kind='interview' AND NOT is_read)<>4

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { disableAlerts, enableAlerts, hasAlerts, supportsAlerts } from "@/lib/browser-alerts";
-import { eventTitle, formatStageTime } from "@/lib/application-history";
+import { eventTitle, formatInterviewTime, formatStageTime } from "@/lib/application-history";
 import type { StudentDrive } from "./drive-details";
 
 type Notice = {
@@ -16,6 +16,7 @@ type Notice = {
     stage: string | null;
     deadline: string | null;
     interview_at: string | null;
+    interview_end_at: string | null;
 };
 
 function titleFor(item: Notice) {
@@ -49,7 +50,7 @@ export function NotificationCentre({ studentId, jobs, refresh }: Props) {
     const load = useCallback(async () => {
         const sequence = ++request.current;
         let query = supabase.from("student_notifications")
-            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at")
+            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at")
             .eq("student_id", studentId).order("created_at", { ascending: false }).order("id", { ascending: false })
             .limit(limit + 1);
         if (unreadOnly) query = query.eq("is_read", false);
@@ -192,7 +193,7 @@ export function NotificationCentre({ studentId, jobs, refresh }: Props) {
                             <p>{job ? [job.company_name, job.title].filter(Boolean).join(" · ") : "Campus drive"}</p>
                             {item.deadline && <p className="text-xs">{job?.application_status ? "Already applied" :
                                 "Application deadline · " + formatStageTime(item.deadline)}</p>}
-                            {item.interview_at && <p className="text-xs">Interview · {formatStageTime(item.interview_at)}</p>}
+                            {item.interview_at && <p className="text-xs">Interview · {formatInterviewTime(item.interview_at, item.interview_end_at)}</p>}
                             <time dateTime={item.created_at} className="block text-xs text-slate-500">{formatStageTime(item.created_at)}</time>
                             <div className="flex flex-wrap justify-between gap-2 pt-1 text-xs font-semibold text-indigo-700">
                                 {job && <a href={"#" + target} onClick={() => { dialog.current?.close(); void markRead(item); }}>
