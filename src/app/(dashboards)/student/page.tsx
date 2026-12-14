@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { ApplyWithRules } from "@/components/placement-rules";
+import type { Acceptance } from "@/lib/placement-rules";
 import { MyApplications } from "@/components/my-applications";
 import { NotificationCentre } from "@/components/notification-centre";
 import { disableAlerts } from "@/lib/browser-alerts";
@@ -157,7 +159,7 @@ export default function StudentDashboard() {
         const request = ++activityRequest.current;
         const [history, drives, offerResult, placement] = await Promise.all([
             supabase.from("applications")
-                .select(`id, job_id, status, applied_at, interview_at, interview_end_at, interview_round, interview_location, interview_note,
+                .select(`id, job_id, status, applied_at, rules_version, accepted_rules, rules_accepted_at, interview_at, interview_end_at, interview_round, interview_location, interview_note,
                     application_events(id, kind, status, recorded_at, interview_at, interview_end_at, interview_round, interview_location, interview_note)`)
                 .eq("student_id", studentId).order("applied_at", { ascending: false }),
             supabase.rpc("student_campus_drives"),
@@ -300,7 +302,7 @@ export default function StudentDashboard() {
         }
     };
 
-    const handleApply = async (job: Job) => {
+    const handleApply = async (job: Job, acceptance: Acceptance): Promise<"review" | void> => {
         if (!profile) return;
         const clickedAt = Date.now();
         if (!acceptsApplications(job, clickedAt)) {
@@ -312,10 +314,15 @@ export default function StudentDashboard() {
 
         const { data: applyData, error: applyError } = await supabase.from("applications").insert({
             job_id: job.id,
-            student_id: profile.id
-        }).select().single();
+            student_id: profile.id,
+            ...acceptance,
+        }).select("id, match_score").single();
 
-        if (applyError?.code === "PJD01") {
+        if (applyError?.code === "PRA01" || applyError?.code === "PRA02") return "review";
+        if (applyError?.code === "23505") {
+            await refreshActivity(profile.id);
+            alert("You have already applied to this drive.");
+        } else if (applyError?.code === "PJD01") {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
             alert("Applications closed");
         } else if (applyError?.code === "PLO01") {
@@ -560,9 +567,11 @@ export default function StudentDashboard() {
                                             {!hasApplied && !isClosed && blockReason && (
                                                 <p className="text-sm text-gray-600">{blockReason}</p>
                                             )}
-                                            <button onClick={() => handleApply(job)} disabled={hasApplied || isClosed || Boolean(blockReason)} className={btnClass}>
-                                                {btnText}
-                                            </button>
+                                            {hasApplied || isClosed || blockReason ? (
+                                                <button type="button" disabled className={btnClass}>{btnText}</button>
+                                            ) : (
+                                                <ApplyWithRules drive={job} className={btnClass} onApply={acceptance => handleApply(job, acceptance)} />
+                                            )}
                                         </article>
                                     );
                                 })}

@@ -116,6 +116,17 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                                             </> : <p>{latest?.kind === "cancelled" ? "Interview cancelled. Awaiting an update from HR." : "Interview details pending."}</p>}
                                         </div>
                                     )}
+                                    {app.rules_accepted_at && app.accepted_rules && (
+                                        <details className="text-xs text-slate-600">
+                                            <summary className="cursor-pointer font-medium text-indigo-700">
+                                                Placement rules accepted · <time dateTime={app.rules_accepted_at}>{formatStageTime(app.rules_accepted_at)}</time>
+                                            </summary>
+                                            <p className="mt-3 font-semibold">Rules accepted for this application · Version {app.rules_version}</p>
+                                            <ul className="mt-2 list-disc space-y-1 pl-5">
+                                                {app.accepted_rules.map((rule, i) => <li key={i}>{rule}</li>)}
+                                            </ul>
+                                        </details>
+                                    )}
                                     <details>
                                         <summary className="cursor-pointer font-semibold text-indigo-700">
                                             View timeline{latest && <span className="ml-2 inline-block text-xs font-normal text-slate-500">Updated {formatStageTime(latest.recorded_at)}</span>}

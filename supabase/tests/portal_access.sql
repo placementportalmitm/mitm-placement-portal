@@ -1,4 +1,4 @@
--- Staging only. Run after prevent_student_interview_clashes, with all test records rolled back.
+-- Staging only. Run after require_placement_rules_acknowledgement, with all test records rolled back.
 BEGIN;
 DO $setup$
 DECLARE
@@ -75,6 +75,7 @@ $anonymous$;
 SET LOCAL ROLE authenticated;
 DO $checks$
 DECLARE
+    policy record;
     hr uuid := current_setting('qa.hr')::uuid;
     student uuid := current_setting('qa.student')::uuid;
     drive uuid := current_setting('qa.drive')::uuid;
@@ -82,6 +83,7 @@ DECLARE
     score numeric;
     item record;
 BEGIN
+    SELECT * INTO STRICT policy FROM public.current_placement_rules();
     PERFORM set_config('request.jwt.claim.sub', current_setting('qa.tpo'),true);
     PERFORM public.review_recruiter(hr,true);
     PERFORM public.review_recruiter(current_setting('qa.other_hr')::uuid,true);
@@ -142,7 +144,7 @@ BEGIN
             IF public.student_application_gaps() IS DISTINCT FROM ARRAY[item.label] THEN
                 RAISE EXCEPTION 'Incorrect checklist for %',item.field;
             END IF;
-            INSERT INTO public.applications(student_id,job_id) VALUES(student,drive);
+            INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,drive,policy.version,policy.rules);
             RAISE EXCEPTION 'Incomplete application accepted: %',item.field;
         EXCEPTION WHEN SQLSTATE 'PPC01' THEN NULL; END;
     END LOOP;
@@ -157,11 +159,40 @@ BEGIN
     BEGIN
         UPDATE public.students SET usn=' ' WHERE id=student;
         IF NOT ('Valid USN'=ANY(public.student_application_gaps())) THEN RAISE EXCEPTION 'Blank USN accepted'; END IF;
-        INSERT INTO public.applications(student_id,job_id) VALUES(student,drive);
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,drive,policy.version,policy.rules);
         RAISE EXCEPTION 'Unverified edit accepted';
     EXCEPTION WHEN SQLSTATE 'PJV01' THEN NULL; END;
     UPDATE public.students SET current_semester=8,tenth_percentage=0,twelfth_percentage=100 WHERE id=student;
-    INSERT INTO public.applications(student_id,job_id) VALUES(student,drive) RETURNING match_score INTO score;
+    -- A complete, verified and eligible student must still accept this drive's current checklist.
+    BEGIN
+        INSERT INTO public.applications(student_id,job_id) VALUES(student,drive);
+        RAISE EXCEPTION 'Application without acknowledgement accepted';
+    EXCEPTION WHEN SQLSTATE 'PRA01' THEN NULL; END;
+    BEGIN
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules)
+        VALUES(student,drive,policy.version,policy.rules[1:1]);
+        RAISE EXCEPTION 'Partial acknowledgement accepted';
+    EXCEPTION WHEN SQLSTATE 'PRA02' THEN NULL; END;
+    BEGIN
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules)
+        VALUES(student,drive,policy.version+1,policy.rules);
+        RAISE EXCEPTION 'Wrong policy version accepted';
+    EXCEPTION WHEN SQLSTATE 'PRA02' THEN NULL; END;
+    BEGIN
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules,rules_accepted_at)
+        VALUES(student,drive,policy.version,policy.rules,now()-interval '1 year');
+        RAISE EXCEPTION 'Student could supply the timestamp';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    IF EXISTS(SELECT FROM public.applications WHERE job_id=drive) OR EXISTS(SELECT FROM public.application_events WHERE student_id=student)
+        THEN RAISE EXCEPTION 'Rejected consent created an application or event'; END IF;
+    INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,drive,policy.version,policy.rules) RETURNING match_score INTO score;
+    IF NOT EXISTS (SELECT FROM public.applications WHERE student_id=student AND job_id=drive
+        AND rules_accepted_at=statement_timestamp() AND rules_version=policy.version AND accepted_rules=policy.rules)
+        THEN RAISE EXCEPTION 'Missing or inaccurate rules receipt'; END IF;
+    BEGIN
+        UPDATE public.applications SET rules_accepted_at=NULL WHERE job_id=drive;
+        RAISE EXCEPTION 'Student rewrote the timestamp';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     IF EXISTS(SELECT FROM public.student_notifications WHERE job_id=drive AND NOT is_read)
         THEN RAISE EXCEPTION 'Application kept a reminder unread'; END IF;
     -- Isolate two approved employers interviewing the same student, then undo
@@ -181,12 +212,20 @@ BEGIN
         INSERT INTO public.jobs(id,recruiter_id,title,description,ctc_lpa,tier,allowed_departments,deadline,is_active)
         VALUES(other_drive,other_hr,'Second company','QA',5,'Mass','{CSE}',now()+interval '2 days',true);
         PERFORM set_config('request.jwt.claim.sub',student::text,true);
-        INSERT INTO public.applications(student_id,job_id) VALUES(student,other_drive) RETURNING id INTO second_app;
+        BEGIN
+            INSERT INTO public.applications(student_id,job_id) VALUES(student,other_drive);
+            RAISE EXCEPTION 'Other drive reused previous acceptance';
+        EXCEPTION WHEN SQLSTATE 'PRA01' THEN NULL; END;
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,other_drive,policy.version,policy.rules) RETURNING id INTO second_app;
         BEGIN
             PERFORM * FROM public.interview_alternatives(second_app,start_at,next_at);
             RAISE EXCEPTION 'Student could request suggestions';
         EXCEPTION WHEN insufficient_privilege THEN NULL; END;
         PERFORM set_config('request.jwt.claim.sub',hr::text,true);
+        BEGIN
+            UPDATE public.applications SET accepted_rules='{}' WHERE id=first_app;
+            RAISE EXCEPTION 'HR modified rules evidence';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
         UPDATE public.applications SET status='interviewing',interview_round='Technical',interview_location='A',
             interview_at=start_at, interview_end_at=next_at WHERE id=first_app;
         IF NOT FOUND THEN RAISE EXCEPTION 'First booking missing'; END IF;
@@ -318,7 +357,7 @@ BEGIN
         OR EXISTS(SELECT FROM recruvia_private.drive_company(drive)) THEN RAISE EXCEPTION 'Other student can see withdrawn listing'; END IF;
     IF EXISTS(SELECT FROM public.jobs WHERE id=drive) THEN RAISE EXCEPTION 'Unapproved listing'; END IF;
     BEGIN
-        INSERT INTO public.applications(student_id,job_id) VALUES(current_setting('qa.peer')::uuid,drive);
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(current_setting('qa.peer')::uuid,drive,policy.version,policy.rules);
         RAISE EXCEPTION 'Applied after revocation';
     EXCEPTION WHEN SQLSTATE 'PJD01' OR SQLSTATE 'PJE01' OR insufficient_privilege THEN NULL; END;
     PERFORM set_config('request.jwt.claim.sub',student::text,true);

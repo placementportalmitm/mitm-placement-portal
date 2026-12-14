@@ -40,6 +40,7 @@ $fixtures$;
 SET LOCAL ROLE authenticated;
 DO $checks$
 DECLARE
+    policy record;
     student uuid := current_setting('qa.student')::uuid;
     hr uuid := current_setting('qa.hr')::uuid;
     first_job uuid := gen_random_uuid();
@@ -52,6 +53,7 @@ DECLARE
     second_offer uuid;
     letter text := encode('%PDF-1.4 synthetic fixture'::bytea, 'base64');
 BEGIN
+    SELECT * INTO STRICT policy FROM public.current_placement_rules();
     PERFORM set_config('request.jwt.claim.sub', current_setting('qa.tpo'), true);
     PERFORM public.review_recruiter(hr, true);
     PERFORM public.verify_student_academics(student, '4MH23CS001', 8, 0, 'CSE');
@@ -64,8 +66,8 @@ BEGIN
            (third_job, hr, 'C', 'Example', 15, 'Dream', '{CSE}', now() + interval '1 day'),
            (fourth_job, hr, 'D', 'Example', 25, 'Super Dream', '{CSE}', now() + interval '1 day');
     PERFORM set_config('request.jwt.claim.sub', student::text, true);
-    INSERT INTO public.applications(student_id, job_id) VALUES (student, first_job) RETURNING id INTO first_app;
-    INSERT INTO public.applications(student_id, job_id) VALUES (student, second_job) RETURNING id INTO second_app;
+    INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,first_job,policy.version,policy.rules) RETURNING id INTO first_app;
+    INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,second_job,policy.version,policy.rules) RETURNING id INTO second_app;
     BEGIN
         INSERT INTO public.applications(student_id, job_id, status) VALUES (student, third_job, 'accepted');
         RAISE EXCEPTION 'Forged student application status';
@@ -122,11 +124,11 @@ BEGIN
         RAISE EXCEPTION 'Student cleared lock';
     EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     BEGIN
-        INSERT INTO public.applications(student_id, job_id) VALUES (student, third_job);
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,third_job,policy.version,policy.rules);
         RAISE EXCEPTION 'Pending lock bypass';
     EXCEPTION WHEN SQLSTATE 'PLO01' THEN NULL; END;
     PERFORM public.respond_to_placement_offer(first_offer, false);
-    INSERT INTO public.applications(student_id, job_id) VALUES (student, third_job);
+    INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,third_job,policy.version,policy.rules);
     PERFORM set_config('request.jwt.claim.sub', hr::text, true);
     second_offer := public.issue_placement_offer(second_app, 10, letter);
     PERFORM set_config('request.jwt.claim.sub', student::text, true);
@@ -149,7 +151,7 @@ BEGIN
         RAISE EXCEPTION 'Overturned acceptance';
     EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'This decision is final.' THEN RAISE; END IF; END;
     BEGIN
-        INSERT INTO public.applications(student_id, job_id) VALUES (student, fourth_job);
+        INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,fourth_job,policy.version,policy.rules);
         RAISE EXCEPTION 'Higher tier bypass';
     EXCEPTION WHEN SQLSTATE 'PLO01' THEN NULL; END;
 END;

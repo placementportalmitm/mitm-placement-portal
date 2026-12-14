@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { InterviewEditor } from "@/components/interview-editor";
-import type { Interview } from "@/lib/application-history";
+import { formatStageTime, type Interview } from "@/lib/application-history";
 import { getDashboardPath } from "@/lib/portal-access";
 import { DocumentDownload } from "@/components/student-document";
 import { matchingEmbedding } from "@/lib/matching-embedding";
@@ -37,6 +37,8 @@ interface Job {
 }
 
 interface Application extends Interview {
+    rules_version: number | null;
+    rules_accepted_at: string | null;
     updated_at: string;
     id: string;
     status: string;
@@ -283,7 +285,7 @@ export default function HRDashboard() {
         setLoadingApplicants(true);
         const { data, error } = await supabase
             .from("applications")
-            .select(`id, status, match_score, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
+            .select(`id, status, match_score, rules_version, rules_accepted_at, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
             .eq("job_id", job.id)
             .order("match_score", { ascending: false, nullsFirst: false })
             .order("applied_at")
@@ -414,6 +416,11 @@ export default function HRDashboard() {
                                                     <td className="px-6 py-4 whitespace-nowrap">
                                                         <div className="font-bold text-gray-900">{app.student?.full_name || "Profile Hidden/Deleted"}</div>
                                                         <div className="text-sm text-gray-500">{app.student?.usn || "N/A"} • {app.student?.branch || "N/A"}</div>
+                                                        {app.rules_accepted_at && (
+                                                            <p className="mt-1 text-xs text-slate-600">
+                                                                Rules v{app.rules_version} accepted · <time dateTime={app.rules_accepted_at}>{formatStageTime(app.rules_accepted_at)}</time>
+                                                            </p>
+                                                        )}
                                                         {profile && hasRecruiterApproval(profile) && (
                                                             <DocumentDownload field="resume_url" path={app.student?.resume_url ?? null} />
                                                         )}

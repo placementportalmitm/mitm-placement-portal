@@ -18,6 +18,9 @@ export type StudentApplication = Interview & {
     job_id: string;
     status: string;
     applied_at: string;
+    rules_version: number | null;
+    accepted_rules: string[] | null;
+    rules_accepted_at: string | null;
     application_events: ApplicationEvent[];
 };
 
