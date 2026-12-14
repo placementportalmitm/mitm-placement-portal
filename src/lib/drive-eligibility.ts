@@ -1,4 +1,4 @@
-type StudentAcademics = {
+export type StudentAcademics = {
     cgpa: number | null;
     active_backlogs: number | null;
     branch: string | null;

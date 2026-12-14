@@ -36,7 +36,7 @@ function cleanList(values: string[] | null) {
     return [...new Set((values ?? []).map(value => value?.trim()).filter(Boolean))];
 }
 
-export function DriveDetails({ job, closed }: { job: StudentDrive; closed: boolean }) {
+export function DriveDetails({ job, closed, bookmark }: { job: StudentDrive; closed: boolean; bookmark: React.ReactNode }) {
     const website = websiteLink(job.company_website);
     const skills = cleanList(job.required_skills);
     const branches = cleanList(job.allowed_departments);
@@ -55,7 +55,10 @@ export function DriveDetails({ job, closed }: { job: StudentDrive; closed: boole
                             {company} <span aria-hidden="true">↗</span><span className="sr-only"> (company website, opens in a new tab)</span>
                         </a>
                     ) : <p className="font-semibold text-indigo-700">{company}</p>}
-                    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold uppercase text-indigo-700">{job.tier}</span>
+                    <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold uppercase text-indigo-700">{job.tier}</span>
+                        {bookmark}
+                    </div>
                 </div>
                 <h3 className="mt-2 text-xl font-bold text-slate-900">{job.title}</h3>
                 <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">

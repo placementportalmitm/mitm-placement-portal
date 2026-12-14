@@ -33,9 +33,10 @@ type Props = {
     studentId: string;
     jobs: StudentDrive[];
     refresh: (studentId: string) => Promise<void>;
+    onRevealDrive: () => void;
 };
 
-export function NotificationCentre({ studentId, jobs, refresh }: Props) {
+export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [unreadOnly, setUnreadOnly] = useState(false);
     const [limit, setLimit] = useState(15);
@@ -86,7 +87,8 @@ export function NotificationCentre({ studentId, jobs, refresh }: Props) {
             } else void load();
         });
 
-        const channel = supabase.channel("student-inbox-" + studentId)
+        // A previous dashboard session can still be unsubscribing during a quick remount.
+        const channel = supabase.channel("student-inbox-" + studentId + "-" + crypto.randomUUID())
             .on("postgres_changes", {
                 schema: "public", table: "student_notifications", event: "*", filter: "student_id=eq." + studentId,
             }, payload => {
@@ -196,7 +198,14 @@ export function NotificationCentre({ studentId, jobs, refresh }: Props) {
                             {item.interview_at && <p className="text-xs">Interview · {formatInterviewTime(item.interview_at, item.interview_end_at)}</p>}
                             <time dateTime={item.created_at} className="block text-xs text-slate-500">{formatStageTime(item.created_at)}</time>
                             <div className="flex flex-wrap justify-between gap-2 pt-1 text-xs font-semibold text-indigo-700">
-                                {job && <a href={"#" + target} onClick={() => { dialog.current?.close(); void markRead(item); }}>
+                                {job && <a href={"#" + target} onClick={() => {
+                                    dialog.current?.close();
+                                    if (item.deadline && !document.getElementById(target)) {
+                                        onRevealDrive();
+                                        requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView());
+                                    }
+                                    void markRead(item);
+                                }}>
                                     {item.kind === "offer" ? "View offer" : item.deadline ? "View drive" : "View application"} →</a>}
                                 {!item.is_read && <button type="button" onClick={() => void markRead(item)}>Mark as read</button>}
                             </div>

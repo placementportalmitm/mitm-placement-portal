@@ -20,7 +20,8 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
         let active = true;
         let connected = false;
         const reload = () => { if (active) void refresh(studentId); };
-        const channel = supabase.channel("application-history-" + studentId)
+        // A previous dashboard session can still be unsubscribing during a quick remount.
+        const channel = supabase.channel("application-history-" + studentId + "-" + crypto.randomUUID())
             .on("postgres_changes", {
                 event: "INSERT", schema: "public", table: "application_events", filter: "student_id=eq." + studentId,
             }, reload)

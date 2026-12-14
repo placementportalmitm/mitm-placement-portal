@@ -1,17 +1,18 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ApplyWithRules } from "@/components/placement-rules";
+import { CampusDrives } from "@/components/campus-drives";
+import { acceptsApplications, initialDriveFilters } from "@/lib/drive-search";
 import type { Acceptance } from "@/lib/placement-rules";
 import { MyApplications } from "@/components/my-applications";
 import { NotificationCentre } from "@/components/notification-centre";
 import { disableAlerts } from "@/lib/browser-alerts";
-import { stageNames, type StudentApplication } from "@/lib/application-history";
+import type { StudentApplication } from "@/lib/application-history";
 import { supabase } from "@/lib/supabase";
 import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { DocumentDownload, DocumentInput } from "@/components/student-document";
-import { DriveDetails, type StudentDrive as Job } from "@/components/drive-details";
+import type { StudentDrive as Job } from "@/components/drive-details";
 import { ResumeGenerator } from "@/components/resume-generator";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
@@ -46,10 +47,6 @@ interface Offer {
     tier: string;
     accepted_by_student: boolean | null;
     jobs: { title: string } | null;
-}
-
-function acceptsApplications(job: Job, now: number) {
-    return job.is_active && Date.parse(job.deadline) > now;
 }
 
 // ─── Validation helpers ────────────────────────────────────────────
@@ -116,6 +113,7 @@ export default function StudentDashboard() {
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
     const [now, setNow] = useDriveClock(jobs);
+    const [driveFilters, setDriveFilters] = useState(initialDriveFilters);
     const [driveLoadError, setDriveLoadError] = useState(false);
     const [profileGaps, setProfileGaps] = useState<string[] | null>(null);
     const [offers, setOffers] = useState<Offer[]>([]);
@@ -401,7 +399,8 @@ export default function StudentDashboard() {
                             <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
                         </div>
                         <div className="flex flex-wrap gap-3">
-                            <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity} />
+                            <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
+                                onRevealDrive={() => setDriveFilters(initialDriveFilters)} />
                             <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>
                             <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">✏️ Edit Profile</button>
                             <button onClick={handleLogout} className="px-4 py-2.5 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
@@ -518,66 +517,16 @@ export default function StudentDashboard() {
                     <MyApplications key={profile.id} studentId={profile.id} applications={applications}
                         jobs={jobs} refresh={refreshActivity} />
 
-                    <div>
-                        <h2 className="text-xl font-bold text-gray-900 mb-4">Campus Drives</h2>
-                        {driveLoadError ? (
-                            <p role="alert" className="rounded-xl border border-red-200 bg-white p-5 text-red-700">
-                                Campus drives could not load. <button className="font-semibold underline" onClick={fetchStudentData}>Retry</button>
-                            </p>
-                        ) : jobs.length === 0 ? (
-                            <div className="bg-white rounded-xl p-8 text-center text-gray-600 border">No campus drives are available to you yet.</div>
-                        ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                {jobs.map((job) => {
-                                    const appStatus = job.application_status;
-                                    const hasApplied = Boolean(appStatus);
-                                    const isClosed = !acceptsApplications(job, now);
-                                    const blockReason = applicationBlockReason(profile, job, profileGaps);
-
-                                    let btnClass = "w-full py-2.5 px-4 rounded-lg font-bold text-sm transition shadow-sm ";
-                                    let btnText = "Apply Now";
-
-                                    if (hasApplied) {
-                                        btnClass += "cursor-default uppercase border ";
-                                        if (appStatus === "applied") { btnClass += "bg-blue-50 text-blue-700 border-blue-200"; btnText = "✓ Status: Applied"; }
-                                        else if (appStatus === "shortlisted") { btnClass += "bg-yellow-50 text-yellow-700 border-yellow-200"; btnText = "⭐ Status: Shortlisted"; }
-                                        else if (appStatus === "interviewing") { btnClass += "bg-purple-50 text-purple-700 border-purple-200"; btnText = "🗣️ Status: Interviewing"; }
-                                        else if (appStatus === "offered") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "🎉 Status: Offered"; }
-                                        else if (appStatus === "accepted") { btnClass += "bg-green-50 text-green-700 border-green-200"; btnText = "Offer accepted"; }
-                                        else if (appStatus === "declined") { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = "Offer declined"; }
-                                        else if (appStatus === "rejected") { btnClass += "bg-red-50 text-red-700 border-red-200"; btnText = "✕ Status: Rejected"; }
-                                        else { btnClass += "bg-gray-100 text-gray-700 border-gray-200"; btnText = `✓ Status: ${stageNames[appStatus!] ?? appStatus}`; }
-                                    } else if (isClosed || blockReason) {
-                                        btnClass += "bg-gray-100 text-gray-600 cursor-not-allowed border-transparent";
-                                        btnText = "Ineligible";
-                                        if (isClosed) btnText = "Applications closed";
-                                        else if (profile.has_pending_offer) btnText = "Offer pending";
-                                        else if (profile.is_placed) btnText = "Already placed";
-                                        else if (!profile.is_blacklisted && profileGaps === null) btnText = "Profile check unavailable";
-                                        else if (!profile.is_blacklisted && profileGaps?.length) btnText = "Profile incomplete";
-                                        else if (!profile.academic_verified_at && !profile.is_blacklisted) btnText = "Verification pending";
-                                    } else {
-                                        btnClass += "bg-indigo-600 hover:bg-indigo-700 text-white border-transparent";
-                                    }
-
-                                    return (
-                                        <article key={job.id} id={"drive-" + job.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                                            <DriveDetails job={job} closed={isClosed} />
-
-                                            {!hasApplied && !isClosed && blockReason && (
-                                                <p className="text-sm text-gray-600">{blockReason}</p>
-                                            )}
-                                            {hasApplied || isClosed || blockReason ? (
-                                                <button type="button" disabled className={btnClass}>{btnText}</button>
-                                            ) : (
-                                                <ApplyWithRules drive={job} className={btnClass} onApply={acceptance => handleApply(job, acceptance)} />
-                                            )}
-                                        </article>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
+                    {driveLoadError ? (
+                        <p role="alert" className="rounded-xl border border-red-200 bg-white p-5 text-red-700">
+                            Campus drives could not load. <button className="font-semibold underline" onClick={fetchStudentData}>Retry</button>
+                        </p>
+                    ) : jobs.length === 0 ? (
+                        <div className="rounded-xl border bg-white p-8 text-center text-gray-600">No campus drives are available to you yet.</div>
+                    ) : (
+                        <CampusDrives key={"drives-" + profile.id} jobs={jobs} profile={profile} gaps={profileGaps} now={now}
+                            filters={driveFilters} onChange={setDriveFilters} onApply={handleApply} />
+                    )}
                 </div>
             </div>
         );

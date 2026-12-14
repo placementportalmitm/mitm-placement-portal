@@ -1,4 +1,4 @@
--- Staging only. Run after require_placement_rules_acknowledgement, with all test records rolled back.
+-- Staging only. Run after private_drive_bookmarks, with all test records rolled back.
 BEGIN;
 DO $setup$
 DECLARE
@@ -60,6 +60,10 @@ BEGIN
     BEGIN
         PERFORM public.student_application_gaps();
         RAISE EXCEPTION 'Anonymous profile check allowed';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        PERFORM job_id FROM public.drive_bookmarks;
+        RAISE EXCEPTION 'Anonymous bookmark access';
     EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     BEGIN
         PERFORM * FROM public.student_campus_drives();
@@ -130,6 +134,25 @@ BEGIN
         PERFORM public.student_alert_device('https://example.org/blocked',true);
         RAISE SQLSTATE 'PQA02';
     EXCEPTION WHEN SQLSTATE 'P0001' THEN NULL; END;
+    -- Saving is personal and does not apply to a drive or grant new visibility.
+    INSERT INTO public.drive_bookmarks(job_id) VALUES(drive);
+    IF NOT EXISTS (SELECT FROM public.drive_bookmarks WHERE student_id=student AND job_id=drive)
+        OR EXISTS (SELECT FROM public.applications WHERE job_id=drive) THEN RAISE EXCEPTION 'Bookmark created an application or missing'; END IF;
+    BEGIN
+        INSERT INTO public.drive_bookmarks(job_id) VALUES(drive);
+        RAISE EXCEPTION 'Duplicate bookmark';
+    EXCEPTION WHEN unique_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO public.drive_bookmarks(job_id) VALUES(hidden);
+        RAISE EXCEPTION 'Hidden drive bookmarked';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        INSERT INTO public.drive_bookmarks(student_id,job_id) VALUES(current_setting('qa.peer')::uuid,drive);
+        RAISE EXCEPTION 'Forged bookmark owner';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    DELETE FROM public.drive_bookmarks WHERE job_id=drive;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Owner could not unsave drive'; END IF;
+    INSERT INTO public.drive_bookmarks(job_id) VALUES(drive);
     -- Roll back each edit independently so the next case starts complete.
     FOR item IN SELECT * FROM (VALUES
         ('current_semester',NULL,'Current semester'), ('current_semester',9,'Current semester'),
@@ -296,6 +319,9 @@ BEGIN
     UPDATE public.students SET skills_embedding=NULL, resume_url=NULL WHERE id=student;
     IF NOT EXISTS(SELECT FROM public.applications WHERE job_id=drive AND match_score IS NULL) THEN RAISE EXCEPTION 'Match refresh'; END IF;
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.peer'),true);
+    DELETE FROM public.drive_bookmarks WHERE job_id=drive;
+    IF FOUND OR EXISTS(SELECT FROM public.drive_bookmarks) THEN RAISE EXCEPTION 'Peer bookmark access'; END IF;
+    INSERT INTO public.drive_bookmarks(job_id) VALUES(drive);
     UPDATE public.student_notifications SET is_read=true WHERE student_id=student;
     IF FOUND OR EXISTS(SELECT FROM public.student_notifications) THEN RAISE EXCEPTION 'Peer notification privacy or incomplete profile'; END IF;
     IF EXISTS(SELECT FROM public.application_events WHERE student_id=student) THEN RAISE EXCEPTION 'Peer can read timeline'; END IF;
@@ -309,6 +335,11 @@ BEGIN
     IF NOT EXISTS(SELECT FROM public.applications WHERE job_id=drive)
         OR NOT EXISTS(SELECT FROM public.students WHERE id=student)
         OR EXISTS(SELECT FROM public.students WHERE id=current_setting('qa.peer')::uuid) THEN RAISE EXCEPTION 'Applicant scope'; END IF;
+    IF EXISTS(SELECT FROM public.drive_bookmarks) THEN RAISE EXCEPTION 'HR can see student bookmarks'; END IF;
+    BEGIN
+        INSERT INTO public.drive_bookmarks(job_id) VALUES(drive);
+        RAISE EXCEPTION 'HR saved a drive';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     IF EXISTS(SELECT FROM public.application_events WHERE student_id=student) THEN RAISE EXCEPTION 'Timeline exposed to HR'; END IF;
     BEGIN
         UPDATE public.applications SET status='interviewing',interview_round='Technical',interview_location='Room 2',
@@ -355,12 +386,14 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.peer'),true);
     IF EXISTS(SELECT FROM public.student_campus_drives() WHERE id=drive)
         OR EXISTS(SELECT FROM recruvia_private.drive_company(drive)) THEN RAISE EXCEPTION 'Other student can see withdrawn listing'; END IF;
+    IF EXISTS(SELECT FROM public.drive_bookmarks) THEN RAISE EXCEPTION 'Bookmark exposed a withdrawn listing'; END IF;
     IF EXISTS(SELECT FROM public.jobs WHERE id=drive) THEN RAISE EXCEPTION 'Unapproved listing'; END IF;
     BEGIN
         INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(current_setting('qa.peer')::uuid,drive,policy.version,policy.rules);
         RAISE EXCEPTION 'Applied after revocation';
     EXCEPTION WHEN SQLSTATE 'PJD01' OR SQLSTATE 'PJE01' OR insufficient_privilege THEN NULL; END;
     PERFORM set_config('request.jwt.claim.sub',student::text,true);
+    IF NOT EXISTS(SELECT FROM public.drive_bookmarks WHERE job_id=drive) THEN RAISE EXCEPTION 'Applied drive bookmark lost'; END IF;
     IF NOT EXISTS(SELECT FROM public.student_campus_drives() WHERE id=drive AND application_status='applied'
         AND company_name='Fixture Company') THEN RAISE EXCEPTION 'Company missing from own history'; END IF;
     IF NOT EXISTS(SELECT FROM public.applications WHERE job_id=drive) OR NOT EXISTS(SELECT FROM public.jobs WHERE id=drive)
@@ -377,6 +410,7 @@ SET LOCAL ROLE authenticated;
 DO $inactive$
 BEGIN
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.student'),true);
+    IF EXISTS(SELECT FROM public.drive_bookmarks) THEN RAISE EXCEPTION 'Inactive bookmark access'; END IF;
     IF EXISTS(SELECT FROM public.student_notifications) THEN RAISE EXCEPTION 'Inactive inbox'; END IF;
     IF EXISTS(SELECT FROM public.application_events) THEN RAISE EXCEPTION 'Inactive student can read timeline'; END IF;
     IF EXISTS(SELECT FROM public.student_campus_drives()) THEN RAISE EXCEPTION 'Inactive student sees listings'; END IF;
