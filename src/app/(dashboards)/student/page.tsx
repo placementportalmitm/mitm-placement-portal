@@ -13,6 +13,8 @@ import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { DocumentDownload, DocumentInput } from "@/components/student-document";
 import type { StudentDrive as Job } from "@/components/drive-details";
+import { ProfessionalFields, ProfessionalSummary } from "@/components/professional-profile";
+import { professionalFromForm, type ProfessionalProfile } from "@/lib/professional-profile";
 import { ResumeGenerator } from "@/components/resume-generator";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
@@ -20,6 +22,8 @@ import { applicationBlockReason } from "@/lib/drive-eligibility";
 import { useRouter } from "next/navigation";
 
 interface StudentProfile extends StudentDocuments {
+    professional: ProfessionalProfile | null;
+    skills_embedding: string | null;
     id: string;
     email: string;
     full_name: string;
@@ -109,6 +113,8 @@ async function loadProfileGaps(): Promise<string[] | null> {
 export default function StudentDashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
+    const [profileLoadError, setProfileLoadError] = useState(false);
+    const sessionUser = useRef<string | null>(null);
     const [profile, setProfile] = useState<StudentProfile | null>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
@@ -195,25 +201,30 @@ export default function StudentDashboard() {
             return;
         }
 
-        const { data: studentData, error: studentError } = await supabase.from("students").select("*").eq("id", authData.user.id).single();
+        const { data: studentData, error: studentError } = await supabase.from("students")
+            .select("*, professional:student_professional_profiles(projects, internships, certifications, achievements, languages, github_url, linkedin_url, portfolio_url)")
+            .eq("id", authData.user.id).maybeSingle();
 
-        if (studentError && studentError.code !== "PGRST116") {
-            console.error("Failed to fetch student profile:", studentError.message);
+        setProfileLoadError(!!studentError);
+        if (studentError) {
+            setFetching(false);
+            return;
         }
 
-        if (studentData) {
-            setProfile({ ...studentData, email: authData.user.email ?? "" });
-            setFullName(studentData.full_name || "");
-            setUsn(studentData.usn || "");
-            setPhoneNumber(studentData.phone_number || "");
-            setBranch(studentData.branch || studentData.department || "Information Science and Engineering");
-            setSemester(studentData.current_semester?.toString() || "6");
-            setCgpa(studentData.cgpa?.toString() || "");
-            setActiveBacklogs(studentData.active_backlogs?.toString() || "0");
-            setSkillsText(studentData.extracted_skills_text || "");
-            setTenthPercentage(studentData.tenth_percentage?.toString() || "");
-            setTwelfthPercentage(studentData.twelfth_percentage?.toString() || "");
+        if (sessionUser.current !== authData.user.id) return;
+        setProfile(studentData ? { ...studentData, email: authData.user.email ?? "" } : null);
+        setFullName(studentData?.full_name || "");
+        setUsn(studentData?.usn || "");
+        setPhoneNumber(studentData?.phone_number || "");
+        setBranch(studentData?.branch || studentData?.department || "Information Science and Engineering");
+        setSemester(studentData?.current_semester?.toString() || "6");
+        setCgpa(studentData?.cgpa?.toString() || "");
+        setActiveBacklogs(studentData?.active_backlogs?.toString() || "0");
+        setSkillsText(studentData?.extracted_skills_text || "");
+        setTenthPercentage(studentData?.tenth_percentage?.toString() || "");
+        setTwelfthPercentage(studentData?.twelfth_percentage?.toString() || "");
 
+        if (studentData) {
             const [gaps] = await Promise.all([loadProfileGaps(), refreshActivity(authData.user.id)]);
             setProfileGaps(gaps);
         }
@@ -224,9 +235,17 @@ export default function StudentDashboard() {
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
             (event, session) => {
                 if (!session) {
+                    sessionUser.current = null;
+                    setProfile(null);
                     router.replace("/login");
                     return;
                 }
+                if (event === "SIGNED_IN" && sessionUser.current === session.user.id) return;
+                if (sessionUser.current !== session.user.id) {
+                    setIsEditing(false);
+                    setTouched({});
+                }
+                sessionUser.current = session.user.id;
                 if (event !== "TOKEN_REFRESHED") void fetchStudentData();
             }
         );
@@ -256,6 +275,7 @@ export default function StudentDashboard() {
         const replaced: string[] = [];
         setLoading(true);
         try {
+            const professional = professionalFromForm(form);
             const { data: authData } = await supabase.auth.getUser();
             if (!authData.user || (profile && profile.id !== authData.user.id)) {
                 throw new Error("Your session changed. Sign in again before saving.");
@@ -267,23 +287,28 @@ export default function StudentDashboard() {
                 const previous = profile?.[field];
                 if (previous) replaced.push(previous);
             }
-            const embedding = await matchingEmbedding(skillsText);
+            const skills = skillsText.trim() || null;
+            const rematch = skills !== (profile?.extracted_skills_text ?? null) || (skills && !profile?.skills_embedding);
+            const embedding = rematch && skills ? await matchingEmbedding(skills) : null;
 
-            const { error: upsertError } = await supabase.from("students").upsert({
-                id: authData.user.id,
-                full_name: fullName.trim(),
-                usn: usn.toUpperCase(),
-                department: branch,
-                branch: branch,
-                phone_number: phoneNumber,
-                current_semester: parseInt(semester),
-                cgpa: parseFloat(cgpa),
-                active_backlogs: parseInt(activeBacklogs),
-                tenth_percentage: tenthPercentage ? parseFloat(tenthPercentage) : null,
-                twelfth_percentage: twelfthPercentage ? parseFloat(twelfthPercentage) : null,
-                extracted_skills_text: skillsText || null,
-                ...(embedding || skillsText !== profile?.extracted_skills_text ? { skills_embedding: embedding } : {}),
-                ...uploaded,
+            const { error: upsertError } = await supabase.rpc("save_student_profile", {
+                p_profile: {
+                    id: authData.user.id,
+                    full_name: fullName.trim(),
+                    usn: usn.toUpperCase(),
+                    department: branch,
+                    branch,
+                    phone_number: phoneNumber,
+                    current_semester: parseInt(semester),
+                    cgpa: parseFloat(cgpa),
+                    active_backlogs: parseInt(activeBacklogs),
+                    tenth_percentage: tenthPercentage ? parseFloat(tenthPercentage) : null,
+                    twelfth_percentage: twelfthPercentage ? parseFloat(twelfthPercentage) : null,
+                    extracted_skills_text: skills,
+                    ...(rematch ? { skills_embedding: embedding } : {}),
+                    ...uploaded,
+                },
+                p_professional: professional,
             });
 
             if (upsertError) throw new Error(upsertError.message);
@@ -383,6 +408,12 @@ export default function StudentDashboard() {
     const inputErr = `${inputBase} border-red-400 bg-red-50 focus:border-red-500 focus:ring-1 focus:ring-red-500`;
 
     if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading Portal...</div>;
+
+    if (profileLoadError) return (
+        <div role="alert" className="mx-auto my-16 max-w-md rounded-xl border bg-white p-6 text-slate-900">
+            Couldn’t load your saved profile. <button className="font-semibold text-indigo-700 underline" onClick={fetchStudentData}>Retry</button>
+        </div>
+    );
 
     // --- VIEW 1: ACTIVE DASHBOARD ---
     if (profile && !isEditing) {
@@ -486,6 +517,11 @@ export default function StudentDashboard() {
                         </div>
                     </div>
 
+                    <ProfessionalSummary value={profile.professional} onEdit={() => {
+                        setIsEditing(true);
+                        requestAnimationFrame(() => document.getElementById("professional-details")?.scrollIntoView());
+                    }} />
+
                     {profileGaps === null ? (
                         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
                             We couldn’t check your profile. Applications are paused.{" "}
@@ -535,13 +571,13 @@ export default function StudentDashboard() {
     // --- VIEW 2: PROFILE FORM (with validation) ---
     return (
         <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-            <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
+            <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl p-4 sm:p-8 border border-gray-100">
                 <div className="text-center mb-8 flex justify-between items-center pb-4 border-b">
                     <div>
                         <h2 className="text-2xl font-bold text-gray-900">{profile ? "Update Your Profile" : "Complete Your Profile"}</h2>
                         <p className="text-gray-500 mt-1 text-left text-sm">Your TPO verifies your CGPA, active backlogs and branch against your college record. Changing these details or your USN requires a new review.</p>
                     </div>
-                    {profile && <button onClick={() => { setIsEditing(false); setTouched({}); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
+                    {profile && <button onClick={() => { setIsEditing(false); setTouched({}); void fetchStudentData(); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
                 </div>
 
                 <form onSubmit={handleSaveProfile} className="space-y-8" noValidate>
@@ -750,6 +786,8 @@ export default function StudentDashboard() {
                             </div>
                         </div>
                     </div>
+
+                    <ProfessionalFields value={profile?.professional} />
 
                     {/* Submit */}
                     <button

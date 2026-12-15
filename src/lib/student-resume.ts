@@ -1,3 +1,4 @@
+import type { ProfessionalProfile, ExperienceEntry } from "./professional-profile";
 import pdfMake from "pdfmake/build/pdfmake.js";
 import fonts from "pdfmake/build/vfs_fonts.js";
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
@@ -5,6 +6,7 @@ import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 pdfMake.addVirtualFileSystem(fonts);
 
 export type ResumeProfile = {
+    professional?: ProfessionalProfile | null;
     full_name: string;
     email: string;
     phone_number: string | null;
@@ -25,7 +27,7 @@ const muted = "#435669";
 function section(title: string): Content {
     return {
         text: title.toUpperCase(), headlineLevel: 1, fontSize: 10, bold: true, characterSpacing: 1.6,
-        color: accent, margin: [0, 25, 0, 10],
+        color: accent, margin: [0, 15, 0, 6],
     };
 }
 
@@ -40,20 +42,42 @@ function educationRow(label: string, result: string): Content {
             { text: label, bold: true, width: "*" },
             { text: result, width: "auto", bold: true, alignment: "right" },
         ],
-        columnGap: 12, margin: [0, 4, 0, 3],
+        columnGap: 12, margin: [0, 2, 0, 2],
     };
 }
 
-function addEntries(content: Content[], heading: string, details: string) {
-    const items = details.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    if (!items.length) return;
-    content.push(section(heading), {
-        ul: items.map(text => ({ text, marginBottom: 6 })), markerColor: accent,
-    });
+function notes(text: string) {
+    return text.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+}
+
+function addEntries(content: Content[], heading: string, entries: ExperienceEntry[], additional: string[] = []) {
+    if (!entries.length && !additional.length) return;
+    content.push(section(heading));
+    for (const entry of entries) {
+        content.push({
+            text: [{ text: entry.title, bold: true }, entry.description ? " — " + entry.description : ""],
+            marginBottom: 4,
+        });
+    }
+    if (additional.length) content.push({ ul: additional.map(text => ({ text, marginBottom: 3 })), markerColor: accent });
+}
+
+function linksFor(profile?: ProfessionalProfile | null): Content[] {
+    if (!profile) return [];
+    const links: Content[] = [];
+    for (const [label, href] of [["GitHub", profile.github_url], ["LinkedIn", profile.linkedin_url], ["Portfolio", profile.portfolio_url]] as const) {
+        if (!href || !URL.canParse(href)) continue;
+        const url = new URL(href);
+        if (url.protocol !== "https:" || url.username || url.password) continue;
+        const display = url.hostname.replace(/^www\./, "") + url.pathname.replace(/\/$/, "");
+        if (links.length) links.push("     |     ");
+        links.push({ text: display.length <= 46 ? display : label, link: href, color: accent, decoration: "underline" });
+    }
+    return links;
 }
 
 export async function generateResume(
-    profile: ResumeProfile, skills: string[], projects: string, experience: string,
+    profile: ResumeProfile, skills: string[], projects = "", experience = "",
 ): Promise<File> {
     const name = profile.full_name.trim().replace(/\s+/g, " ");
     const branch = profile.branch?.trim() || profile.department?.trim();
@@ -66,14 +90,19 @@ export async function generateResume(
         profile.usn?.trim() ? `USN  ${profile.usn.trim()}` : "",
     ].filter(Boolean);
 
+    const professional = profile.professional;
+    const links = linksFor(professional);
     const content: Content[] = [
         { text: name, bold: true, fontSize: name.length > 26 ? 25 : 32, lineHeight: 1.1 },
         { text: branch, fontSize: 14, color: accent, margin: [0, 4, 0, 8] },
         { text: contact.join("     |     "), fontSize: 11, color: muted },
+    ];
+    if (links.length) content.push({ text: links, fontSize: 10, marginTop: 5 });
+    content.push(
         { canvas: [{ type: "line", x1: 0, y1: 0, x2: 499, y2: 0, lineWidth: 1.4, lineColor: accent }], marginTop: 17 },
         section("Education"),
         educationRow("Maharaja Institute of Technology Mysore", score(profile.cgpa, 10)),
-    ];
+    );
     if (academicDetails.length) {
         content.push({ text: academicDetails.join("     |     "), fontSize: 10.5, color: muted, marginBottom: 8 });
     }
@@ -84,13 +113,19 @@ export async function generateResume(
     if (skills.length) {
         content.push(section("Technical skills"), { text: skills.join("  ·  "), lineHeight: 1.5 });
     }
-    addEntries(content, "Projects", projects);
-    addEntries(content, "Experience and achievements", experience);
+    addEntries(content, "Internships", professional?.internships ?? []);
+    addEntries(content, "Projects", professional?.projects ?? [], notes(projects));
+    addEntries(content, "Certifications", [], professional?.certifications);
+    addEntries(content, "Achievements", [], professional?.achievements);
+    addEntries(content, "Additional experience", [], notes(experience));
+    if (professional?.languages.length) {
+        content.push(section("Languages"), { text: professional.languages.join("  ·  ") });
+    }
 
     const definition: TDocumentDefinitions = {
         pageSize: "A4", pageMargins: [48, 52, 48, 54],
         info: { title: `${name} — Résumé`, author: name },
-        defaultStyle: { font: "Roboto", fontSize: 11.5, lineHeight: 1.3, color: ink },
+        defaultStyle: { font: "Roboto", fontSize: 11, lineHeight: 1.2, color: ink },
         content,
         pageBreakBefore: (node, container) =>
             node.headlineLevel === 1 && container.getFollowingNodesOnPage().length === 0,

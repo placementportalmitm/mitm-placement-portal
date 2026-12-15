@@ -23,3 +23,18 @@ test("a résumé requires a name, a branch or department, and a contact method",
         await assert.rejects(generateResume({ ...student, ...missing }, [], "", ""), /Edit Profile/);
     }
 });
+
+test("a saved professional profile produces a PDF with clickable, safe profile links", async () => {
+    const professional = {
+        projects: [{ title: "Portal", description: "Built with React" }],
+        internships: [{ title: "Intern", description: "Created dashboards" }],
+        certifications: ["Cloud"], achievements: ["Hackathon"], languages: ["English", "Kannada"],
+        github_url: "https://github.com/example", linkedin_url: "https://linkedin.com/in/example",
+        portfolio_url: "javascript:alert(1)",
+    };
+    const file = await generateResume({ ...student, professional }, ["React"]);
+    const pdf = Buffer.from(await file.arrayBuffer()).toString("latin1");
+    assert.match(pdf, /github\.com\/example/);
+    assert.match(pdf, /linkedin\.com\/in\/example/);
+    assert.doesNotMatch(pdf, /javascript:/);
+});

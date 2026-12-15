@@ -116,14 +116,18 @@ export function ResumeGenerator({ profile, onSaved }: Props) {
                         )}
                     </div>
                     <div className="space-y-4 p-5">
-                        <p className="text-sm text-slate-600">Your saved profile fills in the PDF. Optional notes appear only in this résumé. Use one line per entry.</p>
-                        <label className="block text-sm font-semibold">Projects
+                        <div className="space-y-2 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">
+                            <p className="font-semibold">From your saved profile</p>
+                            <p>Education, technical skills and professional details are included automatically. Use Edit Profile to update them.</p>
+                        </div>
+                        <p className="text-sm text-slate-600">Optional notes below apply only to this PDF. Enter one item per line.</p>
+                        <label className="block text-sm font-semibold">Additional project notes
                             <textarea value={projects} rows={3} maxLength={1500} disabled={saving}
                                 onChange={event => { resetPreview(); setProjects(event.target.value); }}
                                 placeholder="Project title, what you built and the result"
                                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
                         </label>
-                        <label className="block text-sm font-semibold">Experience and achievements
+                        <label className="block text-sm font-semibold">Additional experience
                             <textarea value={experience} rows={3} maxLength={1500} disabled={saving}
                                 onChange={event => { resetPreview(); setExperience(event.target.value); }}
                                 placeholder="Internships, certifications or awards"
