@@ -8,6 +8,7 @@ import { formatStageTime, stageNames, type Interview } from "@/lib/application-h
 import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { DocumentDownload } from "./student-document";
 import { InterviewEditor } from "./interview-editor";
+import { ApplicantExport } from "./applicant-export";
 
 type Props = {
     job: { id: string; title: string; required_skills: string[] };
@@ -148,9 +149,13 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
     return (
         <section aria-label="Applicant review" className="text-sm text-slate-700">
             <div className="space-y-4 border-b border-slate-200 px-4 py-5 sm:px-6">
-                <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold text-slate-900">Find applicants</h3>
-                    <button type="button" onClick={() => filter(initialApplicantFilters)} className="font-semibold text-indigo-700 hover:underline">Clear filters</button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-4">
+                        <h3 className="font-bold text-slate-900">Find applicants</h3>
+                        <button type="button" onClick={() => filter(initialApplicantFilters)} className="font-semibold text-indigo-700 hover:underline">Clear filters</button>
+                    </div>
+                    {approved && <ApplicantExport job={job} rows={visible} total={applicants.length} filters={filters}
+                        disabled={saving || !!batch || !!problem} />}
                 </div>
                 <div className="grid grid-cols-2 gap-4 font-medium sm:grid-cols-6">
                     <label className="col-span-2">Search
