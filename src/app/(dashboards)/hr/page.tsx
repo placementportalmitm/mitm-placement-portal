@@ -2,12 +2,12 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
-import { InterviewEditor } from "@/components/interview-editor";
-import { formatStageTime, type Interview } from "@/lib/application-history";
+import { HRApplicants } from "@/components/hr-applicants";
+import type { Application } from "@/lib/applicant-search";
+import type { Interview } from "@/lib/application-history";
 import { getDashboardPath } from "@/lib/portal-access";
-import { DocumentDownload } from "@/components/student-document";
 import { matchingEmbedding } from "@/lib/matching-embedding";
-import { compareSkills, parseSkills } from "@/lib/skill-matching";
+import { parseSkills } from "@/lib/skill-matching";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
@@ -36,48 +36,12 @@ interface Job {
     required_skills: string[];
 }
 
-interface Application extends Interview {
-    rules_version: number | null;
-    rules_accepted_at: string | null;
-    updated_at: string;
-    id: string;
-    status: string;
-    match_score: number | null;
-    student: {
-        id: string;
-        full_name: string;
-        usn: string;
-        branch: string;
-        cgpa: number;
-        active_backlogs: number;
-        resume_url: string | null;
-        is_placed: boolean;
-        has_pending_offer: boolean;
-        is_blacklisted: boolean;
-        academic_verified_at: string | null;
-        extracted_skills_text: string | null;
-    } | null;
-}
-
 const BRANCHES = [
     "Information Science and Engineering",
     "Computer Science and Engineering",
     "Electronics and Communication",
     "Mechanical Engineering"
 ];
-
-function ApplicantSkills({ required, listed }: { required: string[]; listed?: string | null }) {
-    if (!required.length) return <span>Required skills unavailable</span>;
-    if (!listed?.trim()) return <span>No skills listed</span>;
-    const { matched, missing } = compareSkills(required, listed);
-    return (
-        <div className="min-w-56 max-w-sm space-y-1">
-            <p className="font-semibold text-gray-900">{matched.length} of {required.length} matched</p>
-            {matched.length > 0 && <p className="text-emerald-800">Matched: {matched.join(", ")}</p>}
-            {missing.length > 0 && <p>Not listed: {missing.join(", ")}</p>}
-        </div>
-    );
-}
 
 export default function HRDashboard() {
     const router = useRouter();
@@ -91,6 +55,7 @@ export default function HRDashboard() {
     const [loadingApplicants, setLoadingApplicants] = useState(false);
     const [applicantsError, setApplicantsError] = useState(false);
     const applicantRequest = useRef(0);
+    const recruiterId = useRef<string | null>(null);
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
     const [offerCtc, setOfferCtc] = useState("");
@@ -155,6 +120,18 @@ export default function HRDashboard() {
         // Listen for auth state changes to handle session restoration on refresh
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
             (event, session) => {
+                // Returning from a résumé tab must not discard the filters or confirmation.
+                if (session && event === "SIGNED_IN" && recruiterId.current === session.user.id) return;
+                if (recruiterId.current !== (session?.user.id ?? null)) {
+                    recruiterId.current = session?.user.id ?? null;
+                    applicantRequest.current++;
+                    setSelectedJob(null);
+                    setApplicants([]);
+                    setOfferModalApp(null);
+                    setOfferFile(null);
+                    setProfile(null);
+                    setJobs([]);
+                }
                 if (!session) {
                     router.replace("/login");
                     return;
@@ -277,24 +254,45 @@ export default function HRDashboard() {
         }
     };
 
-    const fetchApplicants = async (job: Job) => {
+    const fetchApplicants = async (job: Job, preserveFilters = false) => {
         const request = ++applicantRequest.current;
-        setSelectedJob(job);
-        setApplicants([]);
+        if (!preserveFilters) {
+            setSelectedJob(job);
+            setApplicants([]);
+            setLoadingApplicants(true);
+        }
         setApplicantsError(false);
-        setLoadingApplicants(true);
-        const { data, error } = await supabase
-            .from("applications")
-            .select(`id, status, match_score, rules_version, rules_accepted_at, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, student:students ( id, full_name, usn, branch, cgpa, active_backlogs, resume_url, extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`)
-            .eq("job_id", job.id)
-            .order("match_score", { ascending: false, nullsFirst: false })
-            .order("applied_at")
-            .order("id");
-
-        if (request !== applicantRequest.current) return;
-        setApplicantsError(Boolean(error));
-        if (data) setApplicants(data as unknown as Application[]);
-        setLoadingApplicants(false);
+        const rows: Application[] = [];
+        let expected: number | undefined;
+        try {
+            // Load all pages before enabling "select all". The final ID tie-break
+            // keeps equal scores and unscored applicants in a stable order.
+            const pageSize = 500;
+            for (;;) {
+                const { data, error, count } = await supabase.from("applications")
+                    .select(`id, status, match_score, rules_version, rules_accepted_at, updated_at, interview_at,
+                        interview_end_at, interview_round, interview_location, interview_note,
+                        student:students ( id, full_name, usn, branch, department, cgpa, active_backlogs, resume_url,
+                        extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`, { count: "exact" })
+                    .eq("job_id", job.id)
+                    .order("match_score", { ascending: false, nullsFirst: false })
+                    .order("applied_at").order("id")
+                    .range(rows.length, rows.length + pageSize - 1);
+                if (request !== applicantRequest.current) return;
+                if (error || !data || count === null) throw new Error("Applicant list unavailable");
+                expected ??= count;
+                if (expected !== count) throw new Error("Applicant count changed");
+                rows.push(...data as unknown as Application[]);
+                if (rows.length === count) break;
+                if (rows.length > count || !data.length) throw new Error("Applicant list changed");
+            }
+            if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error("Applicant order changed");
+            setApplicants(rows);
+        } catch {
+            if (request === applicantRequest.current) setApplicantsError(true);
+        } finally {
+            if (request === applicantRequest.current) setLoadingApplicants(false);
+        }
     };
 
     const updateApplication = async (app: Application, change: { status: string } | Interview): Promise<"conflict" | void> => {
@@ -384,12 +382,15 @@ export default function HRDashboard() {
 
                     {selectedJob ? (
                         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                            <div className="p-6 border-b border-gray-100 flex flex-wrap gap-3 justify-between items-center bg-gray-50">
                                 <div>
-                                    <button onClick={() => setSelectedJob(null)} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold mb-2 flex items-center gap-1">← Back to Drives</button>
+                                    <button onClick={() => { applicantRequest.current++; setSelectedJob(null); }} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold mb-2 flex items-center gap-1">← Back to Drives</button>
                                     <h2 className="text-xl font-bold text-gray-900">Applicants for {selectedJob.title}</h2>
                                 </div>
-                                <span className="bg-white border border-gray-200 text-gray-800 px-4 py-2 rounded-lg font-bold text-sm">Total Applicants: {applicants.length}</span>
+                                <button type="button" disabled={loadingApplicants} onClick={() => void fetchApplicants(selectedJob)}
+                                    className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                                    Refresh applicants
+                                </button>
                             </div>
 
                             {loadingApplicants ? (
@@ -399,91 +400,10 @@ export default function HRDashboard() {
                             ) : applicants.length === 0 ? (
                                 <div className="p-12 text-center text-gray-500">No students have applied to this drive yet.</div>
                             ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="min-w-full divide-y divide-gray-200">
-                                        <thead className="bg-gray-50">
-                                            <tr>
-                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Student Name</th>
-                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">AI similarity</th>
-                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Required skills</th>
-                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Metrics</th>
-                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Application Status</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="bg-white divide-y divide-gray-200">
-                                            {applicants.map((app) => (
-                                                <tr key={app.id} className="hover:bg-gray-50">
-                                                    <td className="px-6 py-4 whitespace-nowrap">
-                                                        <div className="font-bold text-gray-900">{app.student?.full_name || "Profile Hidden/Deleted"}</div>
-                                                        <div className="text-sm text-gray-500">{app.student?.usn || "N/A"} • {app.student?.branch || "N/A"}</div>
-                                                        {app.rules_accepted_at && (
-                                                            <p className="mt-1 text-xs text-slate-600">
-                                                                Rules v{app.rules_version} accepted · <time dateTime={app.rules_accepted_at}>{formatStageTime(app.rules_accepted_at)}</time>
-                                                            </p>
-                                                        )}
-                                                        {profile && hasRecruiterApproval(profile) && (
-                                                            <DocumentDownload field="resume_url" path={app.student?.resume_url ?? null} />
-                                                        )}
-                                                    </td>
-                                                    <td className="px-6 py-4 whitespace-nowrap">
-                                                        {Number.isFinite(app.match_score) ? (
-                                                            <span className="text-sm font-bold text-indigo-800">{app.match_score}%</span>
-                                                        ) : (
-                                                            <span className="text-sm text-gray-600">Match unavailable</span>
-                                                        )}
-                                                    </td>
-                                                    <td className="px-6 py-4 text-sm text-gray-600">
-                                                        <ApplicantSkills required={selectedJob.required_skills} listed={app.student?.extracted_skills_text} />
-                                                    </td>
-                                                    <td className="px-6 py-4 whitespace-nowrap">
-                                                        <div className="text-sm font-bold text-gray-900">CGPA: {app.student?.cgpa || "N/A"}</div>
-                                                        <div className={`text-xs font-semibold ${(app.student?.active_backlogs || 0) > 0 ? 'text-red-600' : 'text-green-600'}`}>Backlogs: {app.student?.active_backlogs || 0}</div>
-                                                    </td>
-                                                    <td className="px-6 py-4 whitespace-nowrap">
-                                                        <select
-                                                            value={app.status}
-                                                            aria-label="Recruitment stage"
-                                                            onChange={(e) => handleStatusChange(app, e.target.value)}
-                                                            disabled={!hasRecruiterApproval(profile) || ["offered", "accepted", "declined"].includes(app.status)}
-                                                            className={`text-sm font-bold rounded-md px-3 py-1.5 border-0 cursor-pointer ${app.status === 'applied' ? 'bg-gray-100 text-gray-700' :
-                                                                    app.status === 'shortlisted' ? 'bg-blue-100 text-blue-800' :
-                                                                        app.status === 'interviewing' ? 'bg-purple-100 text-purple-800' :
-                                                            ['offered', 'accepted'].includes(app.status) ? 'bg-green-100 text-green-800' :
-                                                            ['rejected', 'absent', 'declined'].includes(app.status) ? 'bg-red-100 text-red-800' : 'bg-indigo-50 text-indigo-800'
-                                                                }`}
-                                                        >
-                                                            <option value="applied">Applied</option>
-                                                            <option value="shortlisted">Shortlisted</option>
-                                                            <option value="aptitude_cleared">Aptitude cleared</option>
-                                                            <option value="interviewing">Interviewing</option>
-                                                            <option value="technical_cleared">Technical round cleared</option>
-                                                            <option value="hr_cleared">HR round cleared</option>
-                                                            <option value="offered" disabled={!app.student || app.student.is_placed ||
-                                                                app.student.has_pending_offer || app.student.is_blacklisted ||
-                                                                !app.student.academic_verified_at || ["rejected", "absent"].includes(app.status)}>
-                                                                {app.status === "offered" ? "Offer pending" : "Issue offer"}
-                                                            </option>
-                                                            {app.status === "accepted" && <option value="accepted">Accepted</option>}
-                                                            {app.status === "declined" && <option value="declined">Declined</option>}
-                                                            <option value="rejected">Rejected</option>
-                                                            <option value="absent">Absent</option>
-                                                        </select>
-                                                        {hasRecruiterApproval(profile) && !["offered", "accepted", "declined", "rejected", "absent"].includes(app.status) && (
-                                                            <InterviewEditor key={app.updated_at} interview={app} name={app.student?.full_name}
-                                                                onSave={details => updateApplication(app, { ...details, status: "interviewing" })} />
-                                                        )}
-                                                        {app.student && !["offered", "accepted", "declined"].includes(app.status) &&
-                                                            (app.student.is_placed || app.student.has_pending_offer) && (
-                                                                <p className="mt-1 text-xs text-gray-600">
-                                                                    {app.student.is_placed ? "Already placed" : "Another offer is pending"}
-                                                                </p>
-                                                            )}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                <HRApplicants key={selectedJob.id} job={selectedJob} applicants={applicants}
+                                    approved={hasRecruiterApproval(profile)} reload={() => fetchApplicants(selectedJob, true)}
+                                    changeStage={handleStatusChange}
+                                    schedule={(app, details) => updateApplication(app, { ...details, status: "interviewing" })} />
                             )}
                         </div>
 
