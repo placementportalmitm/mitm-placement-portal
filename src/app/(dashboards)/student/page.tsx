@@ -5,6 +5,7 @@ import { CampusDrives } from "@/components/campus-drives";
 import { acceptsApplications, initialDriveFilters } from "@/lib/drive-search";
 import type { Acceptance } from "@/lib/placement-rules";
 import { MyApplications } from "@/components/my-applications";
+import { feedbackFields, type DriveFeedback } from "@/lib/drive-feedback";
 import { NotificationCentre } from "@/components/notification-centre";
 import { disableAlerts } from "@/lib/browser-alerts";
 import type { StudentApplication } from "@/lib/application-history";
@@ -158,10 +159,11 @@ export default function StudentDashboard() {
     const hasErrors = Object.values(errors).some(Boolean);
 
     const [applications, setApplications] = useState<StudentApplication[] | null>(null);
+    const [feedback, setFeedback] = useState<DriveFeedback[] | null>(null);
     const activityRequest = useRef(0);
     const refreshActivity = useCallback(async (studentId: string) => {
         const request = ++activityRequest.current;
-        const [history, drives, offerResult, placement] = await Promise.all([
+        const [history, drives, offerResult, placement, reviews] = await Promise.all([
             supabase.from("applications")
                 .select(`id, job_id, status, applied_at, rules_version, accepted_rules, rules_accepted_at, interview_at, interview_end_at, interview_round, interview_location, interview_note,
                     application_events(id, kind, status, recorded_at, interview_at, interview_end_at, interview_round, interview_location, interview_note)`)
@@ -171,9 +173,11 @@ export default function StudentDashboard() {
                 .select("id, job_id, offered_ctc, tier, accepted_by_student, jobs(title)")
                 .eq("student_id", studentId).order("issued_at", { ascending: false }),
             supabase.from("students").select("is_placed, has_pending_offer, current_offer_tier").eq("id", studentId).single(),
+            supabase.from("post_drive_feedback").select(feedbackFields),
         ]);
         if (activityRequest.current !== request) return;
         setApplications(history.error ? null : history.data as StudentApplication[]);
+        setFeedback(reviews.error ? null : reviews.data as DriveFeedback[]);
         setDriveLoadError(Boolean(drives.error));
         setJobs(drives.error ? [] : (drives.data ?? []) as Job[]);
         setOfferLoadError(Boolean(offerResult.error));
@@ -550,7 +554,7 @@ export default function StudentDashboard() {
                         </p>
                     )}
 
-                    <MyApplications key={profile.id} studentId={profile.id} applications={applications}
+                    <MyApplications key={profile.id} studentId={profile.id} applications={applications} feedback={feedback}
                         jobs={jobs} refresh={refreshActivity} />
 
                     {driveLoadError ? (

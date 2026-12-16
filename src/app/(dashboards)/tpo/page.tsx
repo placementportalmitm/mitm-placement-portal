@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
+import { TpoFeedback } from "@/components/tpo-feedback";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { getDashboardPath } from "@/lib/portal-access";
@@ -60,7 +61,7 @@ async function readStudentDirectory(): Promise<Student[]> {
 export default function TPODashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs">("recruiters");
+    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback">("recruiters");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -178,7 +179,7 @@ export default function TPODashboard() {
             <div className="max-w-7xl mx-auto space-y-6">
 
                 {/* Header */}
-                <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex justify-between items-center">
+                <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-wrap gap-3 justify-between items-center">
                     <div>
                         <h1 className="text-3xl font-bold text-gray-900">Placement Officer Portal</h1>
                         <p className="text-sm text-gray-500 mt-1">Master administration dashboard</p>
@@ -190,7 +191,7 @@ export default function TPODashboard() {
                 </div>
 
                 {/* Tab Navigation */}
-                <div className="flex gap-4 border-b border-gray-200">
+                <div className="flex flex-wrap gap-4 border-b border-gray-200">
                     <button onClick={() => setActiveTab("recruiters")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "recruiters" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Recruiters ({pendingRecruiters.length} Pending)
                     </button>
@@ -200,7 +201,12 @@ export default function TPODashboard() {
                     <button onClick={() => setActiveTab("jobs")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Campus Drives
                     </button>
+                    <button onClick={() => setActiveTab("feedback")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "feedback" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Feedback
+                    </button>
                 </div>
+
+                {activeTab === "feedback" && <TpoFeedback jobs={jobs} />}
 
                 {/* --- VIEW: RECRUITERS --- */}
                 {activeTab === "recruiters" && (

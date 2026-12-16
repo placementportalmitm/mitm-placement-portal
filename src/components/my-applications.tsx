@@ -5,16 +5,22 @@ import { supabase } from "@/lib/supabase";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { activeInterviews, eventTitle, finalStages, formatInterviewTime, formatStageTime, stageNames, type StudentApplication } from "@/lib/application-history";
 import type { StudentDrive } from "./drive-details";
+import { feedbackResults, type DriveFeedback } from "@/lib/drive-feedback";
+import { FeedbackEditor, StudentFeedback } from "./drive-feedback";
 
 type Props = {
     studentId: string;
     applications: StudentApplication[] | null;
     jobs: StudentDrive[];
+    feedback: DriveFeedback[] | null;
     refresh: (studentId: string) => Promise<void>;
 };
 
-export function MyApplications({ studentId, applications, jobs, refresh }: Props) {
+export function MyApplications({ studentId, applications, jobs, feedback, refresh }: Props) {
     const [live, setLive] = useState(false);
+    // Keep a draft mounted if a background history refresh fails during editing.
+    const [editing, setEditing] = useState<{ jobId: string; title: string; review?: DriveFeedback } | null>(null);
+    const [receipt, setReceipt] = useState<{ jobId: string; message: string } | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -51,6 +57,7 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
     }, [studentId, refresh]);
 
     const drives = new Map(jobs.map(job => [job.id, job]));
+    const reviews = new Map(feedback?.map(item => [item.job_id, item]));
     const [now] = useDriveClock((applications ?? []).flatMap(app =>
         app.interview_end_at ? [{ deadline: app.interview_end_at }] : []));
     const interviews = activeInterviews(applications ?? [], now);
@@ -117,6 +124,17 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                                             </> : <p>{latest?.kind === "cancelled" ? "Interview cancelled. Awaiting an update from HR." : "Interview details pending."}</p>}
                                         </div>
                                     )}
+                                    {feedbackResults.has(app.status) && (feedback ?
+                                        <StudentFeedback review={reviews.get(app.job_id)} message={receipt?.jobId === app.job_id ? receipt.message : undefined}
+                                            onEdit={() => {
+                                                setReceipt(null);
+                                                setEditing({
+                                                    jobId: app.job_id, review: reviews.get(app.job_id),
+                                                    title: [job?.company_name, job?.title].filter(Boolean).join(" · ") || "Campus drive",
+                                                });
+                                            }} />
+                                        : <p role="alert" className="text-red-800">Feedback unavailable. Refresh My Applications to try again.</p>
+                                    )}
                                     {app.rules_accepted_at && app.accepted_rules && (
                                         <details className="text-xs text-slate-600">
                                             <summary className="cursor-pointer font-medium text-indigo-700">
@@ -149,6 +167,12 @@ export function MyApplications({ studentId, applications, jobs, refresh }: Props
                         })}
                     </div>
                 )}
+            {editing && <FeedbackEditor {...editing} onClose={() => setEditing(null)}
+                onSaved={() => {
+                    setEditing(null);
+                    setReceipt({ jobId: editing.jobId, message: editing.review ? "Changes saved." : "Feedback submitted. Thank you!" });
+                    void refresh(studentId);
+                }} />}
         </section>
     );
 }
