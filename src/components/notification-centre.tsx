@@ -195,7 +195,11 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
                             <p>{job ? [job.company_name, job.title].filter(Boolean).join(" · ") : "Campus drive"}</p>
                             {item.deadline && <p className="text-xs">{job?.application_status ? "Already applied" :
                                 "Application deadline · " + formatStageTime(item.deadline)}</p>}
-                            {item.interview_at && <p className="text-xs">Interview · {formatInterviewTime(item.interview_at, item.interview_end_at)}</p>}
+                            {item.interview_at && item.event_kind !== "reminder_retired" && (
+                                <p className="text-xs">Interview · {item.event_kind?.startsWith("reminder_")
+                                    ? formatStageTime(item.interview_at)
+                                    : formatInterviewTime(item.interview_at, item.interview_end_at)}</p>
+                            )}
                             <time dateTime={item.created_at} className="block text-xs text-slate-500">{formatStageTime(item.created_at)}</time>
                             <div className="flex flex-wrap justify-between gap-2 pt-1 text-xs font-semibold text-indigo-700">
                                 {job && <a href={"#" + target} onClick={() => {

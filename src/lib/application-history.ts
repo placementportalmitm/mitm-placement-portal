@@ -4,9 +4,11 @@ export type Interview = {
     interview_round: string | null;
     interview_location: string | null;
     interview_note: string | null;
+    interviewer_name: string | null;
+    interview_url: string | null;
 };
 
-export type ApplicationEvent = Interview & {
+export type ApplicationEvent = Omit<Interview, "interview_url"> & {
     id: number;
     kind: string;
     status: string;
@@ -36,6 +38,9 @@ export const finalStages = new Set(["accepted", "declined", "rejected", "absent"
 export function eventTitle(event: Pick<ApplicationEvent, "kind" | "status">) {
     const label = stageNames[event.status] ?? event.status;
     switch (event.kind) {
+        case "reminder_day": return "Interview reminder · within 24 hours";
+        case "reminder_hour": return "Interview reminder · within one hour";
+        case "reminder_retired": return "Previous interview reminder · schedule changed";
         case "scheduled": return "Interview scheduled";
         case "rescheduled": return "Interview rescheduled";
         case "updated": return "Interview details updated";
@@ -88,4 +93,35 @@ export function activeInterviews(applications: StudentApplication[], now: number
     return applications.filter((app): app is StudentApplication & { interview_at: string; interview_end_at: string } =>
         app.status === "interviewing" && !!app.interview_at && !!app.interview_end_at && Date.parse(app.interview_end_at) > now
     ).sort((a, b) => Date.parse(a.interview_at) - Date.parse(b.interview_at));
+}
+
+export function meetingLink(value: string | null) {
+    if (!value || !/^https:\/\/[a-z0-9][a-z0-9.-]*(?::\d{1,5})?(?:[/?#][^\s\\]*)?$/i.test(value)) return null;
+    try {
+        const url = new URL(value);
+        return url.username || url.password || url.hostname.endsWith(".") ? null : url.href;
+    } catch {
+        return null;
+    }
+}
+
+export function interviewSlots(start: string, minutes: number, gap: number, count: number) {
+    const first = fromCampusInput(start);
+    if (!first || !Number.isInteger(minutes) || minutes < 1 || !Number.isInteger(gap) || gap < 0 || count < 1) return [];
+    const last = Date.parse(first) + ((minutes + gap) * (count - 1) + minutes) * 60000;
+    if (!Number.isFinite(new Date(last).getTime())) return [];
+    return Array.from({ length: count }, (_, i) => {
+        const time = Date.parse(first) + (minutes + gap) * i * 60000;
+        return { start: new Date(time).toISOString(), end: new Date(time + minutes * 60000).toISOString() };
+    });
+}
+
+export function monthDays(month: string) {
+    const first = new Date(month + "-01T00:00:00Z");
+    const year = first.getUTCFullYear();
+    const index = first.getUTCMonth();
+    const days = new Date(Date.UTC(year, index + 1, 0)).getUTCDate();
+    const offset = (first.getUTCDay() + 6) % 7;
+    return Array.from({ length: offset + days }, (_, i) =>
+        i < offset ? "" : month + "-" + String(i - offset + 1).padStart(2, "0"));
 }

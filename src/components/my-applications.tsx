@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { InterviewDetails } from "./interview-details";
 import { supabase } from "@/lib/supabase";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { activeInterviews, eventTitle, finalStages, formatInterviewTime, formatStageTime, stageNames, type StudentApplication } from "@/lib/application-history";
@@ -84,7 +85,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                 <a href={"#application-" + app.job_id} className="font-semibold text-indigo-700 hover:underline">
                                     {[drive?.company_name, drive?.title, app.interview_round].filter(Boolean).join(" · ")}
                                 </a>
-                                <p>{app.interview_location}</p>
+                                <InterviewDetails interview={app} />
                             </li>;
                         })}
                     </ol>
@@ -119,7 +120,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                         <div className="space-y-1 rounded-xl bg-indigo-50 p-4 text-indigo-950">
                                             {app.interview_at ? <>
                                                 <p className="font-bold">{app.interview_round} · {formatInterviewTime(app.interview_at, app.interview_end_at)}</p>
-                                                <p>{app.interview_location}</p>
+                                                <InterviewDetails interview={app} />
                                                 {app.interview_note && <p className="whitespace-pre-wrap">{app.interview_note}</p>}
                                             </> : <p>{latest?.kind === "cancelled" ? "Interview cancelled. Awaiting an update from HR." : "Interview details pending."}</p>}
                                         </div>
@@ -157,6 +158,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                                     <p className="font-semibold text-slate-900">{eventTitle(event)}</p>
                                                     <time className="text-xs text-slate-500" dateTime={event.recorded_at}>{formatStageTime(event.recorded_at)}</time>
                                                     {event.interview_at && <p className="mt-1">{event.interview_round} · {formatInterviewTime(event.interview_at, event.interview_end_at)} · {event.interview_location}</p>}
+                                                    {event.interviewer_name && <p>Interviewer · {event.interviewer_name}</p>}
                                                     {event.interview_note && <p className="whitespace-pre-wrap">{event.interview_note}</p>}
                                                 </li>
                                             ))}

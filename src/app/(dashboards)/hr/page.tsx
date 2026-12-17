@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { HRApplicants } from "@/components/hr-applicants";
+import { InterviewCalendar } from "@/components/interview-calendar";
 import { RecruitmentAnalytics } from "@/components/recruitment-analytics";
 import type { Application } from "@/lib/applicant-search";
 import type { Interview } from "@/lib/application-history";
@@ -52,6 +53,7 @@ export default function HRDashboard() {
     const [now] = useDriveClock(jobs);
 
     const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+    const [calendar, setCalendar] = useState(false);
     const [analyticsDrive, setAnalyticsDrive] = useState<string | null>(null);
     const [applicants, setApplicants] = useState<Application[]>([]);
     const [loadingApplicants, setLoadingApplicants] = useState(false);
@@ -129,6 +131,7 @@ export default function HRDashboard() {
                     applicantRequest.current++;
                     setSelectedJob(null);
                     setAnalyticsDrive(null);
+                    setCalendar(false);
                     setApplicants([]);
                     setOfferModalApp(null);
                     setOfferFile(null);
@@ -274,7 +277,7 @@ export default function HRDashboard() {
             for (;;) {
                 const { data, error, count } = await supabase.from("applications")
                     .select(`id, status, match_score, rules_version, rules_accepted_at, updated_at, interview_at,
-                        interview_end_at, interview_round, interview_location, interview_note,
+                        interview_end_at, interview_round, interview_location, interview_note, interviewer_name, interview_url,
                         student:students ( id, full_name, usn, branch, department, cgpa, active_backlogs, resume_url,
                         extracted_skills_text, is_placed, has_pending_offer, is_blacklisted, academic_verified_at )`, { count: "exact" })
                     .eq("job_id", job.id)
@@ -302,7 +305,7 @@ export default function HRDashboard() {
         const request = applicantRequest.current;
         const { data, error } = await supabase.from("applications").update(change)
             .eq("id", app.id).eq("updated_at", app.updated_at)
-            .select("id, status, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note").single();
+            .select("id, status, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, interviewer_name, interview_url").single();
         if (request !== applicantRequest.current) return;
         if (error) {
             if (error.code === "23P01" && "interview_at" in change) return "conflict";
@@ -383,7 +386,9 @@ export default function HRDashboard() {
                         </div>
                     </div>
 
-                    {analyticsDrive !== null && hasRecruiterApproval(profile) ? (
+                    {calendar && hasRecruiterApproval(profile) ? (
+                        <InterviewCalendar recruiterId={profile.id} onBack={() => setCalendar(false)} />
+                    ) : analyticsDrive !== null && hasRecruiterApproval(profile) ? (
                         <RecruitmentAnalytics initialDrive={analyticsDrive} jobs={jobs} onBack={() => setAnalyticsDrive(null)} />
                     ) : selectedJob ? (
                         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -417,6 +422,12 @@ export default function HRDashboard() {
                         <div className="space-y-6">
                             <div className="flex flex-wrap items-center gap-3">
                                 <h2 className="mr-auto text-xl font-bold text-gray-900">Your Campus Drives</h2>
+                                {hasRecruiterApproval(profile) && (
+                                    <button type="button" onClick={() => setCalendar(true)}
+                                        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                                        Interview calendar
+                                    </button>
+                                )}
                                 {hasRecruiterApproval(profile) && (
                                     <button type="button" onClick={() => setAnalyticsDrive("")}
                                         className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">

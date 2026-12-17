@@ -165,8 +165,8 @@ export default function StudentDashboard() {
         const request = ++activityRequest.current;
         const [history, drives, offerResult, placement, reviews] = await Promise.all([
             supabase.from("applications")
-                .select(`id, job_id, status, applied_at, rules_version, accepted_rules, rules_accepted_at, interview_at, interview_end_at, interview_round, interview_location, interview_note,
-                    application_events(id, kind, status, recorded_at, interview_at, interview_end_at, interview_round, interview_location, interview_note)`)
+                .select(`id, job_id, status, applied_at, rules_version, accepted_rules, rules_accepted_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, interviewer_name, interview_url,
+                    application_events(id, kind, status, recorded_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, interviewer_name)`)
                 .eq("student_id", studentId).order("applied_at", { ascending: false }),
             supabase.rpc("student_campus_drives"),
             supabase.from("placement_offers")

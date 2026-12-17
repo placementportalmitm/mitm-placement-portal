@@ -1,18 +1,20 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { InterviewFields, readInterviewFields } from "./interview-details";
 import { supabase } from "@/lib/supabase";
 import { formatInterviewTime, fromCampusInput, suggestedEnd, toCampusInput, type Interview } from "@/lib/application-history";
 
 type Props = {
     interview: Interview & { id: string };
     name?: string;
+    showTime?: boolean;
     onSave: (details: Interview) => Promise<"conflict" | void>;
 };
 
 type Slot = { slot_start: string; slot_end: string };
 
-export function InterviewEditor({ interview, name, onSave }: Props) {
+export function InterviewEditor({ interview, name, onSave, showTime = true }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -39,11 +41,11 @@ export function InterviewEditor({ interview, name, onSave }: Props) {
         try {
             if (await onSave(details) !== "conflict") return;
             const { data, error } = await supabase.rpc("interview_alternatives", {
-                p_application_id: interview.id, p_start: details.interview_at, p_end: details.interview_end_at,
+                p_application_id: interview.id, p_start: details.interview_at, p_end: details.interview_end_at, p_interviewer: details.interviewer_name,
             });
             setError(error || !data?.length
-                ? "This student has a conflicting interview. Choose another time and try again."
-                : "This student has a conflicting interview. Choose a free slot below or enter a different time.");
+                ? "This student or interviewer is already booked. Choose another time and try again."
+                : "This student or interviewer is already booked. Choose a free slot below or enter a different time.");
             if (!error && data) setAlternatives(data);
         } catch {
             setError("Couldn’t confirm this booking. Check the applicant’s current schedule before retrying.");
@@ -57,17 +59,14 @@ export function InterviewEditor({ interview, name, onSave }: Props) {
         const fields = new FormData(event.currentTarget);
         const time = fromCampusInput(start);
         const finish = fromCampusInput(end);
-        const round = String(fields.get("round")).trim();
-        const location = String(fields.get("location")).trim();
-        if (!round || !location) return setError("Enter the round and venue or meeting link.");
+        const extra = readInterviewFields(fields);
+        if (typeof extra === "string") return setError(extra);
         if (!time || Date.parse(time) <= Date.now()) return setError("Choose a future start time in IST.");
         if (!finish || Date.parse(finish) <= Date.parse(time)) return setError("End time must be after the start time.");
-        const details = {
-            interview_at: time, interview_end_at: finish, interview_round: round, interview_location: location,
-            interview_note: String(fields.get("note")).trim() || null,
-        };
-        if (start === initialStart && end === initialEnd && round === interview.interview_round &&
-            location === interview.interview_location && details.interview_note === interview.interview_note) {
+        const details = { ...extra, interview_at: time, interview_end_at: finish };
+        if (start === initialStart && end === initialEnd && extra.interview_round === interview.interview_round &&
+            extra.interviewer_name === interview.interviewer_name && extra.interview_url === interview.interview_url &&
+            extra.interview_location === interview.interview_location && details.interview_note === interview.interview_note) {
             dialog.current?.close();
             return;
         }
@@ -76,14 +75,14 @@ export function InterviewEditor({ interview, name, onSave }: Props) {
 
     function cancelInterview() {
         if (confirm("Cancel this interview? The student will see the cancellation in My Applications.")) {
-            void save({ interview_at: null, interview_end_at: null, interview_round: null, interview_location: null, interview_note: null });
+            void save({ interview_at: null, interview_end_at: null, interview_round: null, interview_location: null, interview_note: null, interviewer_name: null, interview_url: null });
         }
     }
 
     const field = "mt-1 block min-w-0 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal";
     return (
         <div className="mt-2 text-sm">
-            {scheduled && <p className="mb-1 text-xs text-gray-700">{formatInterviewTime(scheduled, interview.interview_end_at)}</p>}
+            {scheduled && showTime && <p className="mb-1 text-xs text-gray-700">{formatInterviewTime(scheduled, interview.interview_end_at)}</p>}
             <button type="button" className="font-semibold text-indigo-700 hover:underline"
                 onClick={() => {
                     dialog.current?.querySelector("form")?.reset();
@@ -92,7 +91,7 @@ export function InterviewEditor({ interview, name, onSave }: Props) {
                 }}>{action}</button>
             <dialog ref={dialog} aria-label={action} onCancel={event => { if (saving) event.preventDefault(); }}
                 className="m-auto max-h-[92dvh] w-[min(94vw,36rem)] rounded-2xl bg-white text-left whitespace-normal text-gray-900 shadow-xl backdrop:bg-slate-950/50">
-                <form onSubmit={submit} className="p-5 sm:p-6">
+                <form onChange={() => { setError(""); setAlternatives([]); }} onSubmit={submit} className="p-5 sm:p-6">
                     <fieldset disabled={saving} className="min-w-0 space-y-4 font-medium">
                         <h3 className="text-xl font-bold">{action}</h3>
                         <p className="text-gray-600">Saving sets {name || "the applicant"}’s stage to Interviewing. These details will appear in their timeline.</p>
@@ -122,12 +121,7 @@ export function InterviewEditor({ interview, name, onSave }: Props) {
                                 <p className="text-xs">Selecting a slot fills the times. Save to confirm availability.</p>
                             </>}
                         </div>}
-                        <label className="block">Venue or meeting link
-                            <input className={field} name="location" required maxLength={500} defaultValue={interview.interview_location ?? ""} />
-                        </label>
-                        <label className="block">Instructions for the student (optional)
-                            <textarea className={field} rows={2} name="note" maxLength={1000} defaultValue={interview.interview_note ?? ""} />
-                        </label>
+                        <InterviewFields current={interview} />
                         <div className="flex flex-wrap items-center justify-end gap-3">
                             {scheduled && <button type="button" className="mr-auto text-red-700" onClick={cancelInterview}>Cancel interview</button>}
                             <button type="button" onClick={() => dialog.current?.close()}>Close</button>

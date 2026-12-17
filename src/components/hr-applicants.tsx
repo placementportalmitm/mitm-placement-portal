@@ -8,6 +8,7 @@ import { formatStageTime, stageNames, type Interview } from "@/lib/application-h
 import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { DocumentDownload } from "./student-document";
 import { InterviewEditor } from "./interview-editor";
+import { BulkInterviews } from "./bulk-interviews";
 import { ApplicantExport } from "./applicant-export";
 
 type Props = {
@@ -206,11 +207,19 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <button type="button" className={primary} disabled={!canShortlist} onClick={() => review("shortlisted")}>Shortlist selected</button>
+                        {approved && <BulkInterviews jobId={job.id} title={job.title} chosen={chosen}
+                            onSaved={async count => {
+                                setSelection(new Map());
+                                setError("");
+                                await reload();
+                                setNotice(count + (count === 1 ? " interview scheduled." : " interviews scheduled."));
+                            }} />}
                         <button type="button" className={button + " border border-red-200 bg-white text-red-700 enabled:hover:bg-red-50"}
                             disabled={!chosen.length} onClick={() => review("rejected")}>Reject selected</button>
                     </div>
                 </div>
                 {chosen.length > 0 && <p className="text-xs text-slate-600">
+                    {chosen.some(app => app.interview_at) && "Deselect scheduled applicants to book new slots. "}
                     {!canShortlist && "Only applications at the Applied stage can be shortlisted. "}Changing filters clears your selection.
                 </p>}
                 {notice && <p role="status" className="font-medium text-emerald-800">{notice}</p>}
