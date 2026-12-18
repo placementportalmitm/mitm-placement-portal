@@ -2,13 +2,15 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import { ManageDrive } from "@/components/manage-drive";
+import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
 import { HRApplicants } from "@/components/hr-applicants";
 import { IssueOffer } from "@/components/issue-offer";
 import { HROfferHistory } from "@/components/offer-history";
 import { InterviewCalendar } from "@/components/interview-calendar";
 import { RecruitmentAnalytics } from "@/components/recruitment-analytics";
 import type { Application } from "@/lib/applicant-search";
-import type { Interview } from "@/lib/application-history";
+import { formatStageTime, fromCampusInput, type Interview } from "@/lib/application-history";
 import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { parseSkills } from "@/lib/skill-matching";
@@ -16,10 +18,6 @@ import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { useDriveUpdates } from "@/lib/use-drive-updates";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
-
-function isFutureDeadline(deadline: Date) {
-    return deadline.getTime() > Date.now();
-}
 
 interface RecruiterProfile {
     id: string;
@@ -31,24 +29,6 @@ interface RecruiterProfile {
     approval_reviewed_at: string | null;
 }
 
-interface Job {
-    id: string;
-    title: string;
-    ctc_lpa: number;
-    tier: string;
-    deadline: string;
-    is_active: boolean;
-    required_skills: string[];
-    location: string | null;
-}
-
-const BRANCHES = [
-    "Information Science and Engineering",
-    "Computer Science and Engineering",
-    "Electronics and Communication",
-    "Mechanical Engineering"
-];
-
 export default function HRDashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
@@ -56,6 +36,8 @@ export default function HRDashboard() {
     const [jobs, setJobs] = useState<Job[]>([]);
     const [now] = useDriveClock(jobs);
 
+    const [managing, setManaging] = useState<{ job: Job; action: DriveAction } | null>(null);
+    const [receipt, setReceipt] = useState("");
     const [selectedJob, setSelectedJob] = useState<Job | null>(null);
     const [calendar, setCalendar] = useState(false);
     const [analyticsDrive, setAnalyticsDrive] = useState<string | null>(null);
@@ -114,7 +96,7 @@ export default function HRDashboard() {
 
             const { data: jobsData } = await supabase
                 .from("jobs")
-                .select("id, title, ctc_lpa, tier, deadline, is_active, required_skills, location")
+                .select(managementFields)
                 .eq("recruiter_id", authData.user.id)
                 .order("created_at", { ascending: false });
 
@@ -134,6 +116,8 @@ export default function HRDashboard() {
                     applicantRequest.current++;
                     openDrive.current = null;
                     setSelectedJob(null);
+                    setManaging(null);
+                    setReceipt("");
                     setAnalyticsDrive(null);
                     setCalendar(false);
                     setHistoryOpen(false);
@@ -204,6 +188,11 @@ export default function HRDashboard() {
                 setLoading(false);
                 return;
             }
+            const closes = fromCampusInput(deadline);
+            if (!closes || Date.parse(closes) <= Date.now()) {
+                setLoading(false);
+                return setError("Choose a future application deadline in IST.");
+            }
             const embedding = await matchingEmbedding(jobDesc);
 
             const { error: insertError } = await supabase.from("jobs").insert({
@@ -217,7 +206,7 @@ export default function HRDashboard() {
                 min_cgpa: parseFloat(minCgpa),
                 max_backlogs_allowed: parseInt(maxBacklogs),
                 allowed_departments: allowedDepartments,
-                deadline: new Date(deadline).toISOString(),
+                deadline: closes,
                 is_active: true,
                 requirement_embedding: embedding
             });
@@ -242,28 +231,6 @@ export default function HRDashboard() {
         setLoading(false);
     };
 
-    const reopenDrive = async (event: React.FormEvent<HTMLFormElement>, job: Job) => {
-        event.preventDefault();
-        const newDeadline = new Date(String(new FormData(event.currentTarget).get("deadline")));
-        if (!isFutureDeadline(newDeadline)) {
-            setError("Choose a future application deadline.");
-            return;
-        }
-        if (!profile || !hasRecruiterApproval(profile)) return;
-        setLoading(true);
-        setError(null);
-        try {
-            const { data, error } = await supabase.from("jobs")
-                .update({ deadline: newDeadline.toISOString(), is_active: true })
-                .eq("id", job.id).eq("recruiter_id", profile.id)
-                .eq("deadline", job.deadline).eq("is_active", job.is_active).select("id").maybeSingle();
-            if (error || !data) setError(error?.message ?? "The drive changed. Check its latest deadline.");
-            await fetchHRData();
-        } finally {
-            setLoading(false);
-        }
-    };
-
     const fetchApplicants = async (job: Job, preserveFilters = false) => {
         // A late response from a bulk action or disconnected channel must never
         // replace the board just opened for a different drive.
@@ -279,6 +246,14 @@ export default function HRDashboard() {
         const rows: Application[] = [];
         let expected: number | undefined;
         try {
+            const { data: latest, error: jobError } = await supabase.from("jobs")
+                .select(managementFields).eq("id", job.id).single();
+            if (request !== applicantRequest.current) return;
+            if (jobError || !latest) throw new Error("Drive unavailable");
+            if (latest.revision !== job.revision) {
+                setSelectedJob(latest);
+                setJobs(current => current.map(row => row.id === job.id ? latest : row));
+            }
             // Load all pages before enabling "select all". The final ID tie-break
             // keeps equal scores and unscored applicants in a stable order.
             const pageSize = 500;
@@ -397,9 +372,10 @@ export default function HRDashboard() {
                                 <div className="p-12 text-center text-gray-500">No students have applied to this drive yet.</div>
                             ) : (
                                 <>
+                                    {selectedJob.cancelled_at && <p className="bg-rose-50 p-3 text-rose-900">Drive cancelled · {selectedJob.cancellation_reason}</p>}
                                     {applicantsError && <p role="alert" className="bg-amber-50 p-3 text-amber-900">Showing the last saved list. Refresh applicants to resume editing.</p>}
                                     <HRApplicants key={selectedJob.id} job={selectedJob} applicants={applicants}
-                                        approved={!applicantsError && hasRecruiterApproval(profile)} reload={() => fetchApplicants(selectedJob, true)}
+                                        approved={!selectedJob.cancelled_at && !applicantsError && hasRecruiterApproval(profile)} reload={() => fetchApplicants(selectedJob, true)}
                                         changeStage={handleStatusChange}
                                         schedule={(app, details) => updateApplication(app, { ...details, status: "interviewing" })} />
                                 </>
@@ -442,6 +418,7 @@ export default function HRDashboard() {
                             </div>
 
                             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+                            {receipt && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{receipt}</p>}
                             {jobs.length === 0 ? (
                                 <div className="bg-white rounded-xl p-12 text-center text-gray-500 border border-gray-200 border-dashed">
                                     You haven’t posted any campus drives yet.
@@ -449,26 +426,36 @@ export default function HRDashboard() {
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                     {jobs.map((job) => {
-                                        const open = job.is_active && Date.parse(job.deadline) > now;
+                                        const state = driveState(job, now);
+                                        const open = state === "Open";
                                         return (
                                         <div key={job.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
                                             <div>
                                                 <div className="flex justify-between items-start mb-2">
                                                     <h3 className="font-bold text-gray-900">{job.title}</h3>
                                                     <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${open ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                                                        {open ? 'Active' : 'Closed'}
+                                                        {state}
                                                     </span>
                                                 </div>
                                                 <p className="text-sm text-gray-600 font-medium">💰 {job.ctc_lpa} LPA ({job.tier})</p>
-                                                <p className="text-xs text-gray-500 mt-2">Closes: {new Date(job.deadline).toLocaleDateString()}</p>
+                                                <p className="mt-2 text-sm text-gray-700">{job.location}</p>
+                                                <p className="mt-2 text-xs text-gray-600">{open ? "Apply by" : "Deadline"} · {formatStageTime(job.deadline)}</p>
+                                                {job.cancelled_at && <p className="mt-3 break-words rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{job.cancellation_reason}</p>}
                                             </div>
-                                            {!open && hasRecruiterApproval(profile) && (
-                                                <form onSubmit={event => reopenDrive(event, job)} className="mt-4 space-y-2">
-                                                    <label className="block text-sm text-gray-700">New application deadline
-                                                        <input name="deadline" type="datetime-local" required className="mt-1 block w-full rounded border p-2" />
-                                                    </label>
-                                                    <button disabled={loading} className="text-sm font-semibold text-indigo-700">Reopen drive</button>
-                                                </form>
+                                            {hasRecruiterApproval(profile) && !job.cancelled_at && (
+                                                <div className="mt-5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+                                                    {actionsFor(state).map(action => (
+                                                        <button key={action} type="button" onClick={() => {
+                                                            setReceipt("");
+                                                            setError(null);
+                                                            setManaging({ job, action });
+                                                        }} className={"rounded-lg border px-2 py-2 text-sm font-semibold " +
+                                                            (action === "cancel" ? "border-rose-200 text-rose-700 hover:bg-rose-50" :
+                                                                "border-slate-200 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700")}>
+                                                            {actionLabels[action]}
+                                                        </button>
+                                                    ))}
+                                                </div>
                                             )}
                                             <button onClick={() => fetchApplicants(job)} className="mt-5 w-full bg-gray-50 hover:bg-indigo-50 hover:text-indigo-700 text-gray-700 py-2.5 rounded-md text-sm font-bold border border-gray-200 transition">
                                                 View Applicants →
@@ -562,7 +549,7 @@ export default function HRDashboard() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700">Application Deadline</label>
+                                    <label className="block text-sm font-medium text-gray-700">Application deadline (IST)</label>
                                     <input type="datetime-local" required value={deadline} onChange={(e) => setDeadline(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
                                 </div>
 
@@ -576,9 +563,15 @@ export default function HRDashboard() {
                     )}
                 </div>
 
+                {managing && <ManageDrive {...managing} onClose={() => setManaging(null)}
+                    onSaved={message => {
+                        setManaging(null);
+                        setReceipt(message);
+                        void fetchHRData();
+                    }} />}
                 {offerModalApp && selectedJob && (
                     <IssueOffer applicant={offerModalApp} recruiter={profile} job={selectedJob}
-                        stale={applicantsError || !applicants.some(row => row.id === offerModalApp.id && row.updated_at === offerModalApp.updated_at)}
+                        stale={!!selectedJob.cancelled_at || applicantsError || !applicants.some(row => row.id === offerModalApp.id && row.updated_at === offerModalApp.updated_at)}
                         onClose={() => setOfferModalApp(null)}
                         onIssued={() => {
                             setOfferModalApp(null);

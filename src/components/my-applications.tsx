@@ -115,6 +115,9 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                             {finalStages.has(app.status) && "Final result · "}{stageNames[app.status] ?? app.status}
                                         </span>
                                     </div>
+                                    {job?.cancelled_at && <p className="rounded-lg bg-rose-50 p-3 text-rose-900">
+                                        Drive cancelled · {job.cancellation_reason}
+                                    </p>}
                                     {app.status === "offered" && <a href="#official-offers" className="inline-block font-semibold text-indigo-700 underline">Review your offer</a>}
                                     {app.status === "interviewing" && (
                                         <div className="space-y-1 rounded-xl bg-indigo-50 p-4 text-indigo-950">

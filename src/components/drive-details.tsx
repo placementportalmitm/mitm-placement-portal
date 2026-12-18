@@ -13,6 +13,8 @@ export type StudentDrive = {
     allowed_departments: string[] | null;
     deadline: string;
     is_active: boolean;
+    cancelled_at: string | null;
+    cancellation_reason: string | null;
     application_status: string | null;
 };
 
@@ -65,11 +67,14 @@ export function DriveDetails({ job, closed, bookmark }: { job: StudentDrive; clo
                     <p><span className="sr-only">Location </span>{job.location?.trim() || "Location not specified"}</p>
                     <p className="font-semibold text-slate-900">{job.ctc_lpa != null ? `₹${job.ctc_lpa} LPA` : "CTC not specified"}</p>
                 </div>
+                {job.cancelled_at ? <p className="mt-2 rounded-lg bg-rose-50 p-3 text-rose-900">
+                    <strong>Drive cancelled</strong> · {job.cancellation_reason}
+                </p> : !job.is_active ? <p className="mt-1 text-slate-600">Applications closed early</p> :
                 <p className="mt-1 text-slate-600">
                     {closed ? "Deadline" : "Apply by"}{" "}
                     {Number.isFinite(deadline) ? <time dateTime={job.deadline}>{deadlineFormat.format(deadline)}</time> : "unavailable"}
                     {closed && job.application_status && <span className="font-medium"> · Applications closed</span>}
-                </p>
+                </p>}
             </header>
             <section className="border-t border-slate-200 pt-4">
                 <h4 className={heading}>Job description</h4>

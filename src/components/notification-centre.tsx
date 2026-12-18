@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { noticeTitles, type DriveAction } from "@/lib/drive-management";
 import { supabase } from "@/lib/supabase";
 import { disableAlerts, enableAlerts, hasAlerts, supportsAlerts } from "@/lib/browser-alerts";
 import { eventTitle, formatInterviewTime, formatStageTime } from "@/lib/application-history";
@@ -9,7 +10,10 @@ import type { StudentDrive } from "./drive-details";
 type Notice = {
     id: string;
     job_id: string;
-    kind: "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
+    drive_label: string | null;
+    drive_summary: string | null;
+    drive_deadline: string | null;
+    kind: "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
     created_at: string;
     is_read: boolean;
     event_kind: string | null;
@@ -21,6 +25,7 @@ type Notice = {
 
 function titleFor(item: Notice) {
     switch (item.kind) {
+        case "drive_update": return noticeTitles[item.event_kind as DriveAction] ?? "Campus drive updated";
         case "drive": return "New eligible drive";
         case "deadline": return "Eligible drive · Applications closing soon";
         case "shortlist": return "You’ve been shortlisted";
@@ -51,7 +56,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
     const load = useCallback(async () => {
         const sequence = ++request.current;
         let query = supabase.from("student_notifications")
-            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at")
+            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at,drive_label,drive_summary,drive_deadline")
             .eq("student_id", studentId).order("created_at", { ascending: false }).order("id", { ascending: false })
             .limit(limit + 1);
         if (unreadOnly) query = query.eq("is_read", false);
@@ -74,7 +79,10 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
         let active = true;
         let connected = false;
         const catchUp = () => {
-            if (active && !document.hidden) void load();
+            if (active && !document.hidden) {
+                void load();
+                void refresh(studentId);
+            }
         };
         const message = (e: MessageEvent) => {
             if (e.data === "open-notifications") open();
@@ -94,7 +102,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
             }, payload => {
                 if (!active) return;
                 void load();
-                if (payload.eventType === "INSERT" && payload.new.deadline) void refresh(studentId);
+                if (payload.eventType === "INSERT" && (payload.new.deadline || payload.new.kind === "drive_update")) void refresh(studentId);
             })
             .on("system", {}, event => {
                 if (event.extension !== "postgres_changes" || !active) return;
@@ -186,13 +194,16 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
             <ul className="divide-y divide-slate-100">
                 {items.map(item => {
                     const job = drives.get(item.job_id);
+                    const showDrive = !!item.deadline || (item.kind === "drive_update" && !job?.application_status);
                     const target = item.kind === "offer" ? "official-offers" :
-                        item.deadline ? "drive-" + item.job_id : "application-" + item.job_id;
+                        showDrive ? "drive-" + item.job_id : "application-" + item.job_id;
                     return <li key={item.id} className={"flex items-start gap-3 px-5 py-4 " + (item.is_read ? "" : "bg-indigo-50/60")}>
                         <span aria-hidden="true" className={"mt-1.5 size-2 shrink-0 rounded-full " + (item.is_read ? "bg-slate-200" : "bg-indigo-600")} />
                         <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
                             <p className="font-semibold">{titleFor(item)}</p>
-                            <p>{job ? [job.company_name, job.title].filter(Boolean).join(" · ") : "Campus drive"}</p>
+                            <p>{item.drive_label ?? (job ? [job.company_name, job.title].filter(Boolean).join(" · ") : "Campus drive")}</p>
+                            {item.drive_summary && <p className="text-sm text-slate-700">{item.drive_summary}</p>}
+                            {item.drive_deadline && <p className="text-xs">Deadline at this update · {formatStageTime(item.drive_deadline)}</p>}
                             {item.deadline && <p className="text-xs">{job?.application_status ? "Already applied" :
                                 "Application deadline · " + formatStageTime(item.deadline)}</p>}
                             {item.interview_at && item.event_kind !== "reminder_retired" && (
@@ -204,13 +215,13 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
                             <div className="flex flex-wrap justify-between gap-2 pt-1 text-xs font-semibold text-indigo-700">
                                 {job && <a href={"#" + target} onClick={() => {
                                     dialog.current?.close();
-                                    if (item.deadline && !document.getElementById(target)) {
+                                    if (showDrive && !document.getElementById(target)) {
                                         onRevealDrive();
                                         requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView());
                                     }
                                     void markRead(item);
                                 }}>
-                                    {item.kind === "offer" ? "View offer" : item.deadline ? "View drive" : "View application"} →</a>}
+                                    {item.kind === "offer" ? "View offer" : showDrive ? "View drive" : "View application"} →</a>}
                                 {!item.is_read && <button type="button" onClick={() => void markRead(item)}>Mark as read</button>}
                             </div>
                         </div>

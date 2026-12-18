@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { useDriveClock } from "@/lib/use-drive-clock";
+import { driveState } from "@/lib/drive-management";
 import { DocumentDownload } from "@/components/student-document";
 import { TpoFeedback } from "@/components/tpo-feedback";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
@@ -41,6 +43,8 @@ interface Job {
     ctc_lpa: number;
     tier: string;
     is_active: boolean;
+    deadline: string;
+    cancelled_at: string | null;
     recruiters?: { company_name: string } | null;
 }
 
@@ -69,6 +73,7 @@ export default function TPODashboard() {
     const [reviewingId, setReviewingId] = useState<string | null>(null);
     const [reviewNotice, setReviewNotice] = useState("");
     const [jobs, setJobs] = useState<Job[]>([]);
+    const [now] = useDriveClock(jobs);
 
     useEffect(() => {
         let latestRequest = 0;
@@ -83,7 +88,7 @@ export default function TPODashboard() {
                 const [recruiterRes, studentRes, jobRes] = await Promise.all([
                     supabase.from("recruiters").select("*").order("created_at", { ascending: false }),
                     readStudentDirectory().catch(() => null),
-                    supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, recruiters(company_name)").order("created_at", { ascending: false })
+                    supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, deadline, cancelled_at, recruiters(company_name)").order("created_at", { ascending: false })
                 ]);
                 if (request !== latestRequest) return;
                 setRecruiters(recruiterRes.data ?? []);
@@ -345,8 +350,8 @@ export default function TPODashboard() {
                                 <div>
                                     <div className="flex justify-between items-start mb-2">
                                         <h3 className="font-bold text-gray-900">{job.title}</h3>
-                                        <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${job.is_active ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
-                                            {job.is_active ? "Active" : "Closed"}
+                                        <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${driveState(job, now) === "Open" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+                                            {driveState(job, now)}
                                         </span>
                                     </div>
                                     <p className="text-sm font-semibold text-indigo-600">{job.recruiters?.company_name}</p>

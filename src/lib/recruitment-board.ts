@@ -12,6 +12,7 @@ export const columns = [
     ["absent", "Absent", "bg-orange-500"],
     ["accepted", "Offer accepted", "bg-emerald-600"],
     ["declined", "Offer declined", "bg-rose-600"],
+    ["drive_cancelled", "Drive cancelled", "bg-slate-500"],
     ["offer_expired", "Offer expired", "bg-slate-400"],
 ] as const;
 

@@ -381,8 +381,14 @@ BEGIN
         OR EXISTS(SELECT FROM public.students WHERE id=student) THEN RAISE EXCEPTION 'Revoked HR retains reads'; END IF;
     UPDATE public.applications SET status='rejected' WHERE job_id=drive;
     IF FOUND THEN RAISE EXCEPTION 'Revoked HR retains edits'; END IF;
-    UPDATE public.jobs SET is_active=true WHERE id=hidden;
-    IF FOUND THEN RAISE EXCEPTION 'Revoked HR reopened drive'; END IF;
+    BEGIN
+        UPDATE public.jobs SET is_active=true WHERE id=hidden;
+        RAISE EXCEPTION 'Drive updates must go through the management function';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        PERFORM public.manage_campus_drive(hidden,1,'reopen',jsonb_build_object('deadline',now()+interval '1 day'));
+        RAISE EXCEPTION 'Revoked HR reopened drive';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     PERFORM set_config('request.jwt.claim.sub',current_setting('qa.peer'),true);
     IF EXISTS(SELECT FROM public.student_campus_drives() WHERE id=drive)
         OR EXISTS(SELECT FROM recruvia_private.drive_company(drive)) THEN RAISE EXCEPTION 'Other student can see withdrawn listing'; END IF;
