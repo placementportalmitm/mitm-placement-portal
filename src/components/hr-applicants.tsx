@@ -9,6 +9,7 @@ import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { DocumentDownload } from "./student-document";
 import { InterviewEditor } from "./interview-editor";
 import { BulkInterviews } from "./bulk-interviews";
+import { EvaluationButton, EvaluationDialog } from "./interview-evaluations";
 import { RecruitmentBoard } from "./recruitment-board";
 import { ApplicantExport } from "./applicant-export";
 
@@ -77,6 +78,7 @@ function ApplicantStage({ app, approved, changeStage, schedule }: Pick<Props, "a
 }
 
 export function HRApplicants({ job, applicants, approved, reload, changeStage, schedule }: Props) {
+    const [evaluating, setEvaluating] = useState<Application | null>(null);
     const [board, setBoard] = useState(false);
     const [showFilters, setShowFilters] = useState(false);
     const [filters, setFilters] = useState(initialApplicantFilters);
@@ -242,7 +244,7 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
             </div>
             {!visible.length && !problem && <p className="p-8 text-center text-slate-600">No applicants match these filters. Try clearing a filter.</p>}
             {board ? <RecruitmentBoard rows={visible} required={job.required_skills ?? []} enabled={approved && !saving}
-                selection={selection} toggle={toggle} changeStage={changeStage} schedule={schedule} /> : <>
+                evaluate={setEvaluating} selection={selection} toggle={toggle} changeStage={changeStage} schedule={schedule} /> : <>
                 {pages > 1 && <nav aria-label="Applicant pages" className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2 sm:px-6">
                     <span>Page {currentPage} of {pages}</span>
                     <div className="flex gap-2">
@@ -277,12 +279,16 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                                     <span className="text-xs">Backlogs {s?.active_backlogs ?? "N/A"}</span>
                                 </div>
                                 <div className="col-start-2 min-w-0 lg:col-auto"><Skills required={job.required_skills ?? []} listed={s?.extracted_skills_text ?? ""} /></div>
-                                <div className="col-start-2 min-w-0 lg:col-auto"><ApplicantStage app={app} approved={approved} changeStage={changeStage} schedule={schedule} /></div>
+                                <div className="col-start-2 min-w-0 space-y-3 lg:col-auto">
+                                    <ApplicantStage app={app} approved={approved} changeStage={changeStage} schedule={schedule} />
+                                    <EvaluationButton onClick={() => setEvaluating(app)} />
+                                </div>
                             </li>
                         );
                     })}
                 </ul>
             </>}
+            {evaluating && <EvaluationDialog applicant={evaluating} title={job.title} onClose={() => setEvaluating(null)} />}
             <dialog ref={dialog} aria-labelledby="decision-title" onCancel={event => { if (saving) event.preventDefault(); }}
                 onClose={() => setBatch(null)} className="m-auto w-[min(94vw,32rem)] rounded-2xl bg-white text-slate-700 shadow-xl backdrop:bg-slate-950/50">
                 {batch && <div className="space-y-4 p-5 sm:p-6">

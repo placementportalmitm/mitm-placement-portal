@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { formatInterviewTime, fromCampusInput, monthDays, toCampusInput, type Interview } from "@/lib/application-history";
 import { InterviewDetails } from "./interview-details";
+import { EvaluationButton, EvaluationDialog } from "./interview-evaluations";
 import { InterviewEditor } from "./interview-editor";
 
 type Booking = Interview & {
@@ -27,6 +28,7 @@ export function InterviewCalendar({ recruiterId, onBack }: { recruiterId: string
     const [day, setDay] = useState("");
     const [panel, setPanel] = useState("");
     const [revision, setRevision] = useState(0);
+    const [evaluating, setEvaluating] = useState<Booking | null>(null);
     const [bookings, setBookings] = useState<Booking[] | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -138,12 +140,14 @@ export function InterviewCalendar({ recruiterId, onBack }: { recruiterId: string
                                 <p>{row.job.title} · {row.interview_round}</p>
                                 <InterviewDetails interview={row} />
                                 {row.interview_note && <p className="whitespace-pre-wrap text-slate-600">{row.interview_note}</p>}
+                                <EvaluationButton onClick={() => setEvaluating(row)} />
                                 <InterviewEditor key={row.updated_at} interview={row} name={row.student?.full_name}
                                     showTime={false} onSave={details => edit(row, details)} />
                             </article>
                         ))}
                 </div>
             </div>
+            {evaluating && <EvaluationDialog applicant={evaluating} title={evaluating.job.title} onClose={() => setEvaluating(null)} />}
         </section>
     );
 }

@@ -3,6 +3,7 @@ import { branchOf, canDecide, type Application } from "@/lib/applicant-search";
 import { formatInterviewTime, type Interview } from "@/lib/application-history";
 import { canMove, columns, groupByStage, moveAction } from "@/lib/recruitment-board";
 import { compareSkills } from "@/lib/skill-matching";
+import { EvaluationButton } from "./interview-evaluations";
 import { InterviewEditor } from "./interview-editor";
 import { DocumentDownload } from "./student-document";
 
@@ -12,6 +13,7 @@ type Props = {
     enabled: boolean;
     selection: Map<string, string>;
     toggle: (app: Application) => void;
+    evaluate: (app: Application) => void;
     changeStage: (app: Application, stage: string) => Promise<void>;
     schedule: (app: Application, details: Interview) => Promise<"conflict" | void>;
 };
@@ -20,7 +22,7 @@ type Drag = { app: Application; pointer: number; x: number; y: number; started: 
 const limit = 24;
 const nav = "rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50";
 
-export function RecruitmentBoard({ rows, required, enabled, selection, toggle, changeStage, schedule }: Props) {
+export function RecruitmentBoard({ rows, required, enabled, selection, toggle, evaluate, changeStage, schedule }: Props) {
     const lanes = useRef<HTMLDivElement>(null);
     const drag = useRef<Drag | null>(null);
     const ghost = useRef<HTMLDivElement>(null);
@@ -194,6 +196,7 @@ export function RecruitmentBoard({ rows, required, enabled, selection, toggle, c
                                                 <p>{app.interview_location}</p>
                                             </div>}
                                             {enabled && <DocumentDownload field="resume_url" path={student?.resume_url ?? null} />}
+                                            <EvaluationButton onClick={() => evaluate(app)} />
                                             {editable && <>
                                                 {student && (student.is_placed || student.has_pending_offer) &&
                                                     <p className="text-amber-900">{student.is_placed ? "Already placed" : "Another offer is pending"}</p>}
