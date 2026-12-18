@@ -9,13 +9,14 @@ type Props = {
     job: { title: string; tier: string; ctc_lpa: number; location: string | null };
     onClose: () => void;
     onIssued: () => void;
+    stale: boolean;
 };
 
 const input = "mt-1.5 block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal";
 const primary = "rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-60";
 type Review = { file: Blob; url: string; deadline: string; ctc: number };
 
-export function IssueOffer({ applicant, job, recruiter, onClose, onIssued }: Props) {
+export function IssueOffer({ applicant, job, recruiter, onClose, onIssued, stale }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [deadline] = useState(() => offerDeadlineDefault(Date.now()));
     const [upload, setUpload] = useState(false);
@@ -70,7 +71,7 @@ export function IssueOffer({ applicant, job, recruiter, onClose, onIssued }: Pro
     }
 
     async function issue() {
-        if (busy || !review) return;
+        if (busy || !review || stale) return;
         if (Date.parse(review.deadline) <= Date.now()) return setError("This deadline has passed. Edit the offer before issuing it.");
         setBusy(true);
         setError("");
@@ -97,7 +98,11 @@ export function IssueOffer({ applicant, job, recruiter, onClose, onIssued }: Pro
                     <h2 className="my-1 text-2xl font-bold text-slate-950">{review ? "Review offer" : "Issue job offer"}</h2>
                     <p>{applicant.student?.full_name} · {applicant.student?.usn}</p>
                 </header>
-                <form onSubmit={prepare} hidden={!!review}>
+                {stale && !busy && <div role="alert" className="space-y-3 rounded-lg bg-amber-50 p-4 text-amber-950">
+                    <p>This application changed or is unavailable. Review its current stage before preparing another letter.</p>
+                    <button type="button" className="font-bold underline" onClick={onClose}>Close draft</button>
+                </div>}
+                <form onSubmit={prepare} hidden={!!review || stale}>
                     <fieldset disabled={busy || !!review} className="min-w-0 space-y-4 font-medium">
                         <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
                             {["Generate PDF", "Upload PDF"].map((label, i) => (
@@ -132,7 +137,7 @@ export function IssueOffer({ applicant, job, recruiter, onClose, onIssued }: Pro
                         </div>
                     </fieldset>
                 </form>
-                {review && <>
+                {review && !stale && <>
                     <div className="space-y-2 rounded-xl bg-indigo-50 p-4 text-indigo-950">
                         <p className="text-lg font-bold">{review.ctc.toFixed(2)} LPA</p>
                         <p>Respond before {formatStageTime(review.deadline)}</p>

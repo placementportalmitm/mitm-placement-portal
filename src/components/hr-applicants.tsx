@@ -9,6 +9,7 @@ import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { DocumentDownload } from "./student-document";
 import { InterviewEditor } from "./interview-editor";
 import { BulkInterviews } from "./bulk-interviews";
+import { RecruitmentBoard } from "./recruitment-board";
 import { ApplicantExport } from "./applicant-export";
 
 type Props = {
@@ -76,6 +77,8 @@ function ApplicantStage({ app, approved, changeStage, schedule }: Pick<Props, "a
 }
 
 export function HRApplicants({ job, applicants, approved, reload, changeStage, schedule }: Props) {
+    const [board, setBoard] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
     const [filters, setFilters] = useState(initialApplicantFilters);
     const [selection, setSelection] = useState(new Map<string, string>());
     const [page, setPage] = useState(1);
@@ -151,14 +154,26 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
         <section aria-label="Applicant review" className="text-sm text-slate-700">
             <div className="space-y-4 border-b border-slate-200 px-4 py-5 sm:px-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-4">
-                        <h3 className="font-bold text-slate-900">Find applicants</h3>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div role="group" aria-label="Applicant view" className="flex gap-1 rounded-xl bg-slate-100 p-1">
+                            {["List", "Board"].map((label, i) => <button type="button" key={label}
+                                className="inline-flex items-center gap-2 rounded-lg px-3 py-2 font-semibold aria-pressed:bg-white aria-pressed:text-indigo-700 aria-pressed:shadow-sm"
+                                aria-pressed={board === Boolean(i)} onClick={() => setBoard(Boolean(i))}>
+                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                                    {i ? <path d="M1 2h4v12H1zm5 0h4v7H6zm5 0h4v10h-4z"/> : <path d="M1 2h14v2H1zm0 5h14v2H1zm0 5h14v2H1z"/>}
+                                </svg>{label}
+                            </button>)}
+                        </div>
+                        {board && <button type="button" className="font-semibold" aria-expanded={showFilters}
+                            onClick={() => setShowFilters(value => !value)}>
+                            {showFilters ? "Hide filters" : "Filters"}{Object.values(filters).some(Boolean) && " · Active"}
+                        </button>}
                         <button type="button" onClick={() => filter(initialApplicantFilters)} className="font-semibold text-indigo-700 hover:underline">Clear filters</button>
                     </div>
                     {approved && <ApplicantExport job={job} rows={visible} total={applicants.length} filters={filters}
                         disabled={saving || !!batch || !!problem} />}
                 </div>
-                <div className="grid grid-cols-2 gap-4 font-medium sm:grid-cols-6">
+                <div className={(board && !showFilters ? "hidden" : "grid") + " grid-cols-2 gap-4 font-medium sm:grid-cols-6"}>
                     <label className="col-span-2">Search
                         <input type="search" className={field} placeholder="Name, USN or skill" value={filters.query} onChange={e => filter({ query: e.target.value })} />
                     </label>
@@ -202,7 +217,7 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                             <input type="checkbox" checked={allSelected} disabled={!selectable.length} className={checkbox}
                                 ref={node => { if (node) node.indeterminate = chosen.length > 0 && !allSelected; }}
                                 onChange={e => setSelection(e.target.checked ? new Map(selectable.map(app => [app.id, app.updated_at])) : new Map())} />
-                            Select all active results ({selectable.length}){pages > 1 && " across all pages"}
+                            Select all active results ({selectable.length}){!board && pages > 1 && " across all pages"}
                         </label>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -226,45 +241,48 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                 {error && <p role="alert" className="font-medium text-red-800">{error}</p>}
             </div>
             {!visible.length && !problem && <p className="p-8 text-center text-slate-600">No applicants match these filters. Try clearing a filter.</p>}
-            {pages > 1 && <nav aria-label="Applicant pages" className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2 sm:px-6">
-                <span>Page {currentPage} of {pages}</span>
-                <div className="flex gap-2">
-                    <button type="button" className={button + " text-indigo-700"} disabled={currentPage === 1}
-                        onClick={() => setPage(currentPage - 1)}>Previous</button>
-                    <button type="button" className={button + " text-indigo-700"} disabled={currentPage === pages}
-                        onClick={() => setPage(currentPage + 1)}>Next</button>
-                </div>
-            </nav>}
-            <ul className="divide-y divide-slate-200">
-                {pageRows.map(app => {
-                    const s = app.student;
-                    const checked = approved && canDecide(app, "rejected") && selection.get(app.id) === app.updated_at;
-                    return (
-                        <li key={app.id} className={"grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-4 px-4 py-5 [overflow-wrap:anywhere] sm:px-6 lg:grid-cols-[auto_1.4fr_0.85fr_1.2fr_1fr] lg:gap-x-5 " + (checked ? "bg-indigo-50/70" : "")}>
-                            <input type="checkbox" aria-label={"Select " + (s?.full_name ?? "unavailable applicant") + " " + (s?.usn ?? "")}
-                                className={checkbox + " mt-1"} checked={checked} onChange={() => toggle(app)}
-                                disabled={!approved || !canDecide(app, "rejected")} />
-                            <div className="space-y-1">
-                                <h4 className="text-base font-bold text-slate-950">{s?.full_name || "Profile unavailable"}</h4>
-                                <p>{s?.usn} · {branchOf(app) || "Branch unavailable"}</p>
-                                {approved && <DocumentDownload field="resume_url" path={s?.resume_url ?? null} />}
-                                {app.rules_accepted_at && <p className="text-xs text-slate-500">
-                                    Rules v{app.rules_version} accepted · <time dateTime={app.rules_accepted_at}>{formatStageTime(app.rules_accepted_at)}</time>
-                                </p>}
-                            </div>
-                            <div className="col-start-2 flex flex-wrap gap-2 lg:col-auto lg:flex-col lg:items-start">
-                                <span className="rounded-md bg-indigo-100 px-2 py-1 text-xs font-bold text-indigo-900">
-                                    {Number.isFinite(app.match_score) ? app.match_score + "% AI match" : "Match unavailable"}
-                                </span>
-                                <span className="font-semibold text-slate-900">CGPA {s?.cgpa ?? "N/A"}</span>
-                                <span className="text-xs">Backlogs {s?.active_backlogs ?? "N/A"}</span>
-                            </div>
-                            <div className="col-start-2 min-w-0 lg:col-auto"><Skills required={job.required_skills ?? []} listed={s?.extracted_skills_text ?? ""} /></div>
-                            <div className="col-start-2 min-w-0 lg:col-auto"><ApplicantStage app={app} approved={approved} changeStage={changeStage} schedule={schedule} /></div>
-                        </li>
-                    );
-                })}
-            </ul>
+            {board ? <RecruitmentBoard rows={visible} required={job.required_skills ?? []} enabled={approved && !saving}
+                selection={selection} toggle={toggle} changeStage={changeStage} schedule={schedule} /> : <>
+                {pages > 1 && <nav aria-label="Applicant pages" className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2 sm:px-6">
+                    <span>Page {currentPage} of {pages}</span>
+                    <div className="flex gap-2">
+                        <button type="button" className={button + " text-indigo-700"} disabled={currentPage === 1}
+                            onClick={() => setPage(currentPage - 1)}>Previous</button>
+                        <button type="button" className={button + " text-indigo-700"} disabled={currentPage === pages}
+                            onClick={() => setPage(currentPage + 1)}>Next</button>
+                    </div>
+                </nav>}
+                <ul className="divide-y divide-slate-200">
+                    {pageRows.map(app => {
+                        const s = app.student;
+                        const checked = approved && canDecide(app, "rejected") && selection.get(app.id) === app.updated_at;
+                        return (
+                            <li key={app.id} className={"grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-4 px-4 py-5 [overflow-wrap:anywhere] sm:px-6 lg:grid-cols-[auto_1.4fr_0.85fr_1.2fr_1fr] lg:gap-x-5 " + (checked ? "bg-indigo-50/70" : "")}>
+                                <input type="checkbox" aria-label={"Select " + (s?.full_name ?? "unavailable applicant") + " " + (s?.usn ?? "")}
+                                    className={checkbox + " mt-1"} checked={checked} onChange={() => toggle(app)}
+                                    disabled={!approved || !canDecide(app, "rejected")} />
+                                <div className="space-y-1">
+                                    <h4 className="text-base font-bold text-slate-950">{s?.full_name || "Profile unavailable"}</h4>
+                                    <p>{s?.usn} · {branchOf(app) || "Branch unavailable"}</p>
+                                    {approved && <DocumentDownload field="resume_url" path={s?.resume_url ?? null} />}
+                                    {app.rules_accepted_at && <p className="text-xs text-slate-500">
+                                        Rules v{app.rules_version} accepted · <time dateTime={app.rules_accepted_at}>{formatStageTime(app.rules_accepted_at)}</time>
+                                    </p>}
+                                </div>
+                                <div className="col-start-2 flex flex-wrap gap-2 lg:col-auto lg:flex-col lg:items-start">
+                                    <span className="rounded-md bg-indigo-100 px-2 py-1 text-xs font-bold text-indigo-900">
+                                        {Number.isFinite(app.match_score) ? app.match_score + "% AI match" : "Match unavailable"}
+                                    </span>
+                                    <span className="font-semibold text-slate-900">CGPA {s?.cgpa ?? "N/A"}</span>
+                                    <span className="text-xs">Backlogs {s?.active_backlogs ?? "N/A"}</span>
+                                </div>
+                                <div className="col-start-2 min-w-0 lg:col-auto"><Skills required={job.required_skills ?? []} listed={s?.extracted_skills_text ?? ""} /></div>
+                                <div className="col-start-2 min-w-0 lg:col-auto"><ApplicantStage app={app} approved={approved} changeStage={changeStage} schedule={schedule} /></div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            </>}
             <dialog ref={dialog} aria-labelledby="decision-title" onCancel={event => { if (saving) event.preventDefault(); }}
                 onClose={() => setBatch(null)} className="m-auto w-[min(94vw,32rem)] rounded-2xl bg-white text-slate-700 shadow-xl backdrop:bg-slate-950/50">
                 {batch && <div className="space-y-4 p-5 sm:p-6">

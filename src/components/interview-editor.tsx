@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { InterviewFields, readInterviewFields } from "./interview-details";
 import { supabase } from "@/lib/supabase";
 import { formatInterviewTime, fromCampusInput, suggestedEnd, toCampusInput, type Interview } from "@/lib/application-history";
@@ -9,17 +9,22 @@ type Props = {
     interview: Interview & { id: string };
     name?: string;
     showTime?: boolean;
+    onDismiss?: () => void;
     onSave: (details: Interview) => Promise<"conflict" | void>;
 };
 
 type Slot = { slot_start: string; slot_end: string };
 
-export function InterviewEditor({ interview, name, onSave, showTime = true }: Props) {
+export function InterviewEditor({ interview, name, onSave, showTime = true, onDismiss }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [alternatives, setAlternatives] = useState<Slot[]>([]);
     const scheduled = interview.interview_at;
+    const standalone = Boolean(onDismiss);
+    useEffect(() => {
+        if (standalone && !dialog.current?.open) dialog.current?.showModal();
+    }, [standalone]);
     const initialStart = scheduled ? toCampusInput(scheduled) : "";
     const initialEnd = interview.interview_end_at ? toCampusInput(interview.interview_end_at) : "";
     const [start, setStart] = useState(initialStart);
@@ -82,14 +87,14 @@ export function InterviewEditor({ interview, name, onSave, showTime = true }: Pr
     const field = "mt-1 block min-w-0 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal";
     return (
         <div className="mt-2 text-sm">
-            {scheduled && showTime && <p className="mb-1 text-xs text-gray-700">{formatInterviewTime(scheduled, interview.interview_end_at)}</p>}
-            <button type="button" className="font-semibold text-indigo-700 hover:underline"
+            {!standalone && scheduled && showTime && <p className="mb-1 text-xs text-gray-700">{formatInterviewTime(scheduled, interview.interview_end_at)}</p>}
+            {!standalone && <button type="button" className="font-semibold text-indigo-700 hover:underline"
                 onClick={() => {
                     dialog.current?.querySelector("form")?.reset();
                     setTimes(initialStart, initialEnd);
                     dialog.current?.showModal();
-                }}>{action}</button>
-            <dialog ref={dialog} aria-label={action} onCancel={event => { if (saving) event.preventDefault(); }}
+                }}>{action}</button>}
+            <dialog ref={dialog} onClose={onDismiss} aria-label={action} onCancel={event => { if (saving) event.preventDefault(); }}
                 className="m-auto max-h-[92dvh] w-[min(94vw,36rem)] rounded-2xl bg-white text-left whitespace-normal text-gray-900 shadow-xl backdrop:bg-slate-950/50">
                 <form onChange={() => { setError(""); setAlternatives([]); }} onSubmit={submit} className="p-5 sm:p-6">
                     <fieldset disabled={saving} className="min-w-0 space-y-4 font-medium">

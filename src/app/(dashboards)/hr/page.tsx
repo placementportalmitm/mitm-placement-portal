@@ -13,6 +13,7 @@ import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { parseSkills } from "@/lib/skill-matching";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
+import { useDriveUpdates } from "@/lib/use-drive-updates";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
 
@@ -62,6 +63,7 @@ export default function HRDashboard() {
     const [loadingApplicants, setLoadingApplicants] = useState(false);
     const [applicantsError, setApplicantsError] = useState(false);
     const applicantRequest = useRef(0);
+    const openDrive = useRef<string | null>(null);
     const recruiterId = useRef<string | null>(null);
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
@@ -130,6 +132,7 @@ export default function HRDashboard() {
                 if (recruiterId.current !== (session?.user.id ?? null)) {
                     recruiterId.current = session?.user.id ?? null;
                     applicantRequest.current++;
+                    openDrive.current = null;
                     setSelectedJob(null);
                     setAnalyticsDrive(null);
                     setCalendar(false);
@@ -262,13 +265,17 @@ export default function HRDashboard() {
     };
 
     const fetchApplicants = async (job: Job, preserveFilters = false) => {
+        // A late response from a bulk action or disconnected channel must never
+        // replace the board just opened for a different drive.
+        if (preserveFilters && openDrive.current !== job.id) return;
         const request = ++applicantRequest.current;
         if (!preserveFilters) {
+            openDrive.current = job.id;
             setSelectedJob(job);
             setApplicants([]);
             setLoadingApplicants(true);
+            setApplicantsError(false);
         }
-        setApplicantsError(false);
         const rows: Application[] = [];
         let expected: number | undefined;
         try {
@@ -295,6 +302,7 @@ export default function HRDashboard() {
             }
             if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error("Applicant order changed");
             setApplicants(rows);
+            setApplicantsError(false);
         } catch {
             if (request === applicantRequest.current) setApplicantsError(true);
         } finally {
@@ -302,23 +310,26 @@ export default function HRDashboard() {
         }
     };
 
+    const live = useDriveUpdates(selectedJob && profile && hasRecruiterApproval(profile) ? selectedJob.id : null,
+        async () => { if (selectedJob) await fetchApplicants(selectedJob, true); });
+
     const updateApplication = async (app: Application, change: { status: string } | Interview): Promise<"conflict" | void> => {
-        const request = applicantRequest.current;
+        if (!selectedJob || openDrive.current !== selectedJob.id || applicantsError) return;
         const { data, error } = await supabase.from("applications").update(change)
-            .eq("id", app.id).eq("updated_at", app.updated_at)
+            .eq("job_id", selectedJob.id).eq("id", app.id).eq("updated_at", app.updated_at)
             .select("id, status, updated_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, interviewer_name, interview_url").single();
-        if (request !== applicantRequest.current) return;
+        if (openDrive.current !== selectedJob.id) return;
         if (error) {
             if (error.code === "23P01" && "interview_at" in change) return "conflict";
-            if (error.code === "PGRST116" && selectedJob) {
+            if (error.code === "PGRST116") {
                 alert("This application changed or is no longer available. Review the refreshed list.");
-                void fetchApplicants(selectedJob);
+                void fetchApplicants(selectedJob, true);
             } else {
                 alert("Could not update application. " + error.message);
             }
             return;
         }
-        setApplicants(prev => prev.map(item => item.id === app.id ? { ...item, ...data } : item));
+        setApplicants(prev => prev.map(item => item.id === app.id && item.updated_at === app.updated_at ? { ...item, ...data } : item));
     };
 
     const handleStatusChange = async (app: Application, newStatus: string) => {
@@ -337,7 +348,7 @@ export default function HRDashboard() {
     if (profile) {
         return (
             <div className="min-h-screen bg-gray-50 p-6 md:p-10 relative">
-                <div className="max-w-6xl mx-auto space-y-8">
+                <div className={(selectedJob ? "max-w-[96rem]" : "max-w-6xl") + " mx-auto space-y-8"}>
 
                     <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                         <div>
@@ -364,26 +375,34 @@ export default function HRDashboard() {
                         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                             <div className="p-6 border-b border-gray-100 flex flex-wrap gap-3 justify-between items-center bg-gray-50">
                                 <div>
-                                    <button onClick={() => { applicantRequest.current++; setSelectedJob(null); }} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold mb-2 flex items-center gap-1">← Back to Drives</button>
+                                    <button onClick={() => { applicantRequest.current++; openDrive.current = null; setSelectedJob(null); }} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold mb-2 flex items-center gap-1">← Back to Drives</button>
                                     <h2 className="text-xl font-bold text-gray-900">Applicants for {selectedJob.title}</h2>
                                 </div>
-                                <button type="button" disabled={loadingApplicants} onClick={() => void fetchApplicants(selectedJob)}
-                                    className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
-                                    Refresh applicants
-                                </button>
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <span role="status" className={"text-xs font-semibold " + (live && !applicantsError ? "text-emerald-800" : "text-slate-600")}>
+                                        {applicantsError ? "Refresh failed" : live ? "● Live updates" : "Checking every 30 seconds"}
+                                    </span>
+                                    <button type="button" disabled={loadingApplicants} onClick={() => void fetchApplicants(selectedJob, true)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                                        Refresh applicants
+                                    </button>
+                                </div>
                             </div>
 
                             {loadingApplicants ? (
                                 <div className="p-12 text-center text-gray-500">Loading applicants...</div>
-                            ) : applicantsError ? (
+                            ) : applicantsError && !applicants.length ? (
                                 <div role="alert" className="p-12 text-center text-red-700">Could not load applicants. Please try again.</div>
                             ) : applicants.length === 0 ? (
                                 <div className="p-12 text-center text-gray-500">No students have applied to this drive yet.</div>
                             ) : (
-                                <HRApplicants key={selectedJob.id} job={selectedJob} applicants={applicants}
-                                    approved={hasRecruiterApproval(profile)} reload={() => fetchApplicants(selectedJob, true)}
-                                    changeStage={handleStatusChange}
-                                    schedule={(app, details) => updateApplication(app, { ...details, status: "interviewing" })} />
+                                <>
+                                    {applicantsError && <p role="alert" className="bg-amber-50 p-3 text-amber-900">Showing the last saved list. Refresh applicants to resume editing.</p>}
+                                    <HRApplicants key={selectedJob.id} job={selectedJob} applicants={applicants}
+                                        approved={!applicantsError && hasRecruiterApproval(profile)} reload={() => fetchApplicants(selectedJob, true)}
+                                        changeStage={handleStatusChange}
+                                        schedule={(app, details) => updateApplication(app, { ...details, status: "interviewing" })} />
+                                </>
                             )}
                         </div>
 
@@ -559,11 +578,12 @@ export default function HRDashboard() {
 
                 {offerModalApp && selectedJob && (
                     <IssueOffer applicant={offerModalApp} recruiter={profile} job={selectedJob}
+                        stale={applicantsError || !applicants.some(row => row.id === offerModalApp.id && row.updated_at === offerModalApp.updated_at)}
                         onClose={() => setOfferModalApp(null)}
                         onIssued={() => {
                             setOfferModalApp(null);
-                            void fetchApplicants(selectedJob);
-                            alert("Offer issued. New applications are paused until the student declines or the offer expires.");
+                            void fetchApplicants(selectedJob, true);
+                            alert("Offer issued. Acceptance closes further applications. Decline or expiry releases the hold.");
                         }} />
                 )}
             </div>
