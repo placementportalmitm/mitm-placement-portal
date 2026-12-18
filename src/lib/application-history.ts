@@ -30,10 +30,10 @@ export const stageNames: Record<string, string> = {
     applied: "Applied", shortlisted: "Shortlisted", aptitude_cleared: "Aptitude cleared",
     interviewing: "Interviewing", technical_cleared: "Technical round cleared",
     hr_cleared: "HR round cleared", offered: "Offer pending", accepted: "Offer accepted",
-    declined: "Offer declined", rejected: "Not selected", absent: "Marked absent",
+    declined: "Offer declined", offer_expired: "Offer expired", rejected: "Not selected", absent: "Marked absent",
 };
 
-export const finalStages = new Set(["accepted", "declined", "rejected", "absent"]);
+export const finalStages = new Set(["accepted", "declined", "offer_expired", "rejected", "absent"]);
 
 export function eventTitle(event: Pick<ApplicationEvent, "kind" | "status">) {
     const label = stageNames[event.status] ?? event.status;

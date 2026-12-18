@@ -47,9 +47,9 @@ function Skills({ required, listed }: { required: string[]; listed: string }) {
 
 function ApplicantStage({ app, approved, changeStage, schedule }: Pick<Props, "approved" | "changeStage" | "schedule"> & { app: Application }) {
     const student = app.student;
-    const locked = ["offered", "accepted", "declined"].includes(app.status);
+    const locked = ["offered", "accepted", "declined", "offer_expired"].includes(app.status);
     const closed = ["rejected", "absent"].includes(app.status);
-    const color = closed || app.status === "declined" ? "bg-red-50 text-red-800" : locked ? "bg-emerald-50 text-emerald-900" :
+    const color = closed || app.status === "declined" || app.status === "offer_expired" ? "bg-red-50 text-red-800" : locked ? "bg-emerald-50 text-emerald-900" :
         app.status === "applied" ? "bg-slate-100 text-slate-800" : "bg-indigo-50 text-indigo-900";
     return (
         <div className="min-w-0">
@@ -62,7 +62,7 @@ function ApplicantStage({ app, approved, changeStage, schedule }: Pick<Props, "a
                             {app.status === "offered" ? "Offer pending" : "Issue offer"}
                         </option>
                     );
-                    if (["accepted", "declined"].includes(status) && app.status !== status) return null;
+                    if (["accepted", "declined", "offer_expired"].includes(status) && app.status !== status) return null;
                     return <option key={status} value={status}>{status === "rejected" ? "Rejected" : label}</option>;
                 })}
             </select>

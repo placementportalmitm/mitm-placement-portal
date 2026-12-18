@@ -16,7 +16,7 @@ export type RecruitmentReport = {
     students: number;
     progression: Record<Step, { reached: number; converted: number; prior: Step | null }>;
     current: Record<string, number>;
-    offers: { accepted: number; declined: number; pending: number };
+    offers: { accepted: number; declined: number; pending: number; expired?: number };
     branches: { label: string; count: number }[];
     scores: Partial<Record<typeof scoreBands[number][0], number>>;
 };
@@ -26,7 +26,7 @@ export const rate = (part: number, base: number) => base ? percent.format(part /
 
 export function offerMetrics(offers: RecruitmentReport["offers"], applications: number) {
     const decided = offers.accepted + offers.declined;
-    const issued = decided + offers.pending;
+    const issued = decided + offers.pending + (offers.expired ?? 0);
     return {
         issued, decided, offerRate: rate(issued, applications),
         acceptance: rate(offers.accepted, decided), decline: rate(offers.declined, decided),

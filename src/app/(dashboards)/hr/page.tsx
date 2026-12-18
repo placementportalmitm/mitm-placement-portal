@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { HRApplicants } from "@/components/hr-applicants";
+import { IssueOffer } from "@/components/issue-offer";
+import { HROfferHistory } from "@/components/offer-history";
 import { InterviewCalendar } from "@/components/interview-calendar";
 import { RecruitmentAnalytics } from "@/components/recruitment-analytics";
 import type { Application } from "@/lib/applicant-search";
@@ -36,6 +38,7 @@ interface Job {
     deadline: string;
     is_active: boolean;
     required_skills: string[];
+    location: string | null;
 }
 
 const BRANCHES = [
@@ -62,9 +65,7 @@ export default function HRDashboard() {
     const recruiterId = useRef<string | null>(null);
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
-    const [offerCtc, setOfferCtc] = useState("");
-    const [offerFile, setOfferFile] = useState<File | null>(null);
-    const [issuingOffer, setIssuingOffer] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
 
     const [fullName, setFullName] = useState("");
     const [companyName, setCompanyName] = useState("");
@@ -111,7 +112,7 @@ export default function HRDashboard() {
 
             const { data: jobsData } = await supabase
                 .from("jobs")
-                .select("id, title, ctc_lpa, tier, deadline, is_active, required_skills")
+                .select("id, title, ctc_lpa, tier, deadline, is_active, required_skills, location")
                 .eq("recruiter_id", authData.user.id)
                 .order("created_at", { ascending: false });
 
@@ -132,9 +133,9 @@ export default function HRDashboard() {
                     setSelectedJob(null);
                     setAnalyticsDrive(null);
                     setCalendar(false);
+                    setHistoryOpen(false);
                     setApplicants([]);
                     setOfferModalApp(null);
-                    setOfferFile(null);
                     setProfile(null);
                     setJobs([]);
                 }
@@ -323,45 +324,12 @@ export default function HRDashboard() {
     const handleStatusChange = async (app: Application, newStatus: string) => {
         if (newStatus === "offered") {
             if (app && app.student) {
-                setOfferCtc(selectedJob?.ctc_lpa.toString() || "");
-                setOfferFile(null);
                 setOfferModalApp(app);
             }
             return;
         }
 
         await updateApplication(app, { status: newStatus });
-    };
-
-    const handleIssueOffer = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (issuingOffer || !offerFile || !offerModalApp || !selectedJob) return;
-        setIssuingOffer(true);
-        try {
-            if (offerFile.size > 5 * 1024 * 1024 || await offerFile.slice(0, 5).text() !== "%PDF-") {
-                return alert("Select a PDF of up to 5 MB.");
-            }
-            const pdf = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(String(reader.result).split(",")[1]);
-                reader.onerror = () => reject(new Error("Could not read the PDF."));
-                reader.readAsDataURL(offerFile);
-            });
-            const { error } = await supabase.rpc("issue_placement_offer", {
-                p_application_id: offerModalApp.id,
-                p_ctc: Number(offerCtc),
-                p_pdf: pdf,
-            });
-            if (error) throw new Error(error.message);
-            setOfferModalApp(null);
-            setOfferFile(null);
-            await fetchApplicants(selectedJob);
-            alert("Offer issued. New applications are locked until the student declines.");
-        } catch (error) {
-            alert(error instanceof Error ? error.message : "Could not issue the offer.");
-        } finally {
-            setIssuingOffer(false);
-        }
     };
 
     if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading HR Portal...</div>;
@@ -386,7 +354,9 @@ export default function HRDashboard() {
                         </div>
                     </div>
 
-                    {calendar && hasRecruiterApproval(profile) ? (
+                    {historyOpen && hasRecruiterApproval(profile) ? (
+                        <HROfferHistory key={profile.id} recruiterId={profile.id} onBack={() => setHistoryOpen(false)} />
+                    ) : calendar && hasRecruiterApproval(profile) ? (
                         <InterviewCalendar recruiterId={profile.id} onBack={() => setCalendar(false)} />
                     ) : analyticsDrive !== null && hasRecruiterApproval(profile) ? (
                         <RecruitmentAnalytics initialDrive={analyticsDrive} jobs={jobs} onBack={() => setAnalyticsDrive(null)} />
@@ -422,6 +392,12 @@ export default function HRDashboard() {
                         <div className="space-y-6">
                             <div className="flex flex-wrap items-center gap-3">
                                 <h2 className="mr-auto text-xl font-bold text-gray-900">Your Campus Drives</h2>
+                                {hasRecruiterApproval(profile) && (
+                                    <button type="button" onClick={() => setHistoryOpen(true)}
+                                        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                                        Offer history
+                                    </button>
+                                )}
                                 {hasRecruiterApproval(profile) && (
                                     <button type="button" onClick={() => setCalendar(true)}
                                         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
@@ -581,32 +557,14 @@ export default function HRDashboard() {
                     )}
                 </div>
 
-                {offerModalApp && (
-                    <div className="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-50">
-                        <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
-                            <h2 className="text-2xl font-bold text-gray-900 mb-2">Issue Job Offer</h2>
-                            <p className="text-sm text-gray-600 mb-6">Upload the official offer letter for <span className="font-bold text-gray-900">{offerModalApp.student?.full_name}</span>.</p>
-
-                            <form onSubmit={handleIssueOffer} className="space-y-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Final Offered CTC (LPA)</label>
-                                    <input type="number" min="0.01" max="999.99" step="0.01" required value={offerCtc} onChange={(e) => setOfferCtc(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
-                                </div>
-                                <p className="text-sm text-gray-700">Drive tier: <strong>{selectedJob?.tier}</strong>. Issuing the offer immediately blocks other offers and new applications. Only a decline releases the lock.</p>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Offer Letter (PDF, up to 5 MB)</label>
-                                    <input type="file" accept=".pdf" required onChange={(e) => setOfferFile(e.target.files?.[0] || null)} className="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700" />
-                                </div>
-
-                                <div className="mt-6 flex gap-3">
-                                    <button type="button" disabled={issuingOffer} onClick={() => setOfferModalApp(null)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2.5 rounded-lg transition">Cancel</button>
-                                    <button type="submit" disabled={issuingOffer} className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-2.5 rounded-lg transition disabled:bg-green-400">
-                                        {issuingOffer ? "Sending..." : "Send Offer"}
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
+                {offerModalApp && selectedJob && (
+                    <IssueOffer applicant={offerModalApp} recruiter={profile} job={selectedJob}
+                        onClose={() => setOfferModalApp(null)}
+                        onIssued={() => {
+                            setOfferModalApp(null);
+                            void fetchApplicants(selectedJob);
+                            alert("Offer issued. New applications are paused until the student declines or the offer expires.");
+                        }} />
                 )}
             </div>
         );

@@ -1,5 +1,5 @@
 export const feedbackFields = "id,job_id,created_at,experience_rating,difficulty_level,feedback_text,rounds,preparation_tips";
-export const feedbackResults = new Set(["accepted", "declined", "rejected"]);
+export const feedbackResults = new Set(["accepted", "declined", "rejected", "offer_expired"]);
 export const maxRounds = 8;
 
 export type FeedbackRound = { name: string; difficulty: number; questions: string };

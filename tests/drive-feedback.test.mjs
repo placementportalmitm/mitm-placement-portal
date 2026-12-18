@@ -9,7 +9,7 @@ const review = {
 const round = { name: "Technical", difficulty: 5, questions: "SQL joins" };
 
 test("feedback requires a final result other than absence", () => {
-    for (const result of ["accepted", "declined", "rejected"]) assert.equal(feedbackResults.has(result), true);
+    for (const result of ["accepted", "declined", "rejected", "offer_expired"]) assert.equal(feedbackResults.has(result), true);
     for (const result of ["applied", "interviewing", "offered", "absent", ""]) assert.equal(feedbackResults.has(result), false);
 });
 

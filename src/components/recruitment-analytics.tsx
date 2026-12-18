@@ -116,6 +116,7 @@ function Report({ report }: { report: RecruitmentReport }) {
         { label: "Accepted", count: offers.accepted, color: "bg-emerald-600" },
         { label: "Declined", count: offers.declined, color: "bg-rose-500" },
         { label: "Pending", count: offers.pending, color: "bg-amber-400" },
+        { label: "Expired", count: offers.expired ?? 0, color: "bg-slate-400" },
     ];
     const summaries = [
         ["Applications", total, students + (students === 1 ? " distinct student" : " distinct students"), "text-slate-950"],

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { OfferCard } from "@/components/offer-history";
+import { offerFields, type Offer } from "@/lib/placement-offers";
 import { CampusDrives } from "@/components/campus-drives";
 import { acceptsApplications, initialDriveFilters } from "@/lib/drive-search";
 import type { Acceptance } from "@/lib/placement-rules";
@@ -43,15 +45,6 @@ interface StudentProfile extends StudentDocuments {
     current_offer_tier: string | null;
     is_blacklisted: boolean;
     academic_verified_at: string | null;
-}
-
-interface Offer {
-    id: string;
-    job_id: string;
-    offered_ctc: number;
-    tier: string;
-    accepted_by_student: boolean | null;
-    jobs: { title: string } | null;
 }
 
 // ─── Validation helpers ────────────────────────────────────────────
@@ -119,11 +112,11 @@ export default function StudentDashboard() {
     const [profile, setProfile] = useState<StudentProfile | null>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
-    const [now, setNow] = useDriveClock(jobs);
+    const [offers, setOffers] = useState<Offer[]>([]);
+    const [now, setNow] = useDriveClock([...jobs, ...offers.map(o => ({ deadline: o.expires_at }))]);
     const [driveFilters, setDriveFilters] = useState(initialDriveFilters);
     const [driveLoadError, setDriveLoadError] = useState(false);
     const [profileGaps, setProfileGaps] = useState<string[] | null>(null);
-    const [offers, setOffers] = useState<Offer[]>([]);
     const [responding, setResponding] = useState(false);
     const [offerLoadError, setOfferLoadError] = useState(false);
 
@@ -170,7 +163,7 @@ export default function StudentDashboard() {
                 .eq("student_id", studentId).order("applied_at", { ascending: false }),
             supabase.rpc("student_campus_drives"),
             supabase.from("placement_offers")
-                .select("id, job_id, offered_ctc, tier, accepted_by_student, jobs(title)")
+                .select(offerFields)
                 .eq("student_id", studentId).order("issued_at", { ascending: false }),
             supabase.from("students").select("is_placed, has_pending_offer, current_offer_tier").eq("id", studentId).single(),
             supabase.from("post_drive_feedback").select(feedbackFields),
@@ -188,6 +181,18 @@ export default function StudentDashboard() {
             prev.current_offer_tier !== flags.current_offer_tier
         ) ? { ...prev, ...flags } : prev);
     }, []);
+
+    // Release a due offer even between scheduled sweeps. Supabase checks its own clock.
+    const overdue = offers.find(o => o.accepted_by_student === null && !o.expired_at && Date.parse(o.expires_at) <= now);
+    useEffect(() => {
+        const studentId = profile?.id;
+        if (!studentId || !overdue?.id) return;
+        let current = true;
+        void supabase.rpc("refresh_my_offer_deadline").then(({ error }) => {
+            if (!error && current && sessionUser.current === studentId) void refreshActivity(studentId);
+        });
+        return () => { current = false; };
+    }, [overdue?.id, profile?.id, refreshActivity, now]);
 
     const fetchStudentData = useCallback(async () => {
         activityRequest.current++;
@@ -394,18 +399,6 @@ export default function StudentDashboard() {
         }
     };
 
-    const downloadOfferLetter = async (offerId: string) => {
-        const { data, error } = await supabase.rpc("read_offer_letter", { p_offer_id: offerId });
-        if (error || !data) return alert("Offer letter unavailable. Please contact the placement office.");
-        const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "offer-letter.pdf";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-    };
-
     // ─── Shared input styling ──────────────────────────────────────
     const inputBase = "mt-1 block w-full rounded-md px-3 py-2 text-gray-900 border";
     const inputOk = `${inputBase} border-gray-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500`;
@@ -446,38 +439,14 @@ export default function StudentDashboard() {
                         <p role="alert" className="text-red-700">Offers could not load. <button className="underline" onClick={fetchStudentData}>Retry</button></p>
                     )}
                     {profile.has_pending_offer && (
-                        <p className="rounded-lg bg-amber-50 p-4 text-amber-950">New applications are paused while your offer is pending. Declining releases the lock. Accepting closes all further applications, including higher tiers.</p>
+                        <p className="rounded-lg bg-amber-50 p-4 text-amber-950">New applications are paused while your offer is pending. Declining or letting the deadline pass releases the lock. Accepting closes all further applications, including higher tiers.</p>
                     )}
                     {offers.length > 0 && (
-                        <div id="official-offers" className="space-y-4">
-                            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">🏆 Official Job Offers</h2>
-                            {offers.map(offer => (
-                                <div key={offer.id} className={`p-6 rounded-xl border-l-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4 ${offer.accepted_by_student === true ? 'bg-green-50 border-green-500' : offer.accepted_by_student === false ? 'bg-red-50 border-red-500' : 'bg-white border-amber-400'}`}>
-                                    <div>
-                                        <h3 className="text-lg font-bold text-gray-900">{jobs.find(job => job.id === offer.job_id)?.company_name ?? "Campus placement"}</h3>
-                                        <p className="text-sm font-medium text-indigo-600">{offer.jobs?.title}</p>
-                                        <div className="mt-2 flex gap-3 text-sm font-bold">
-                                            <span className="text-gray-900">💰 {offer.offered_ctc} LPA</span>
-                                            <span className="text-gray-500 uppercase bg-gray-200 px-2 py-0.5 rounded">{offer.tier}</span>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-                                        <button onClick={() => downloadOfferLetter(offer.id)} className="text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-4 py-2.5 rounded-lg text-sm font-bold">Download offer letter</button>
-                                        {offer.accepted_by_student === null ? (
-                                            <div className="flex gap-2 w-full sm:w-auto">
-                                                <button disabled={responding} onClick={() => handleOfferResponse(offer.id, true)} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm transition flex-1">Accept</button>
-                                                <button disabled={responding} onClick={() => handleOfferResponse(offer.id, false)} className="bg-red-100 hover:bg-red-200 text-red-700 px-5 py-2.5 rounded-lg text-sm font-bold transition flex-1">Decline</button>
-                                            </div>
-                                        ) : offer.accepted_by_student === true ? (
-                                            <span className="bg-green-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold cursor-default w-full sm:w-auto text-center">✓ Accepted</span>
-                                        ) : (
-                                            <span className="bg-red-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold cursor-default w-full sm:w-auto text-center">✕ Declined</span>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
+                        <section id="official-offers" aria-label="Offer history" className="space-y-4">
+                            <h2 className="text-xl font-bold text-gray-900">Official job offers</h2>
+                            {offers.map(offer => <OfferCard key={offer.id} offer={offer} now={now}
+                                responding={responding} onRespond={handleOfferResponse} />)}
+                        </section>
                     )}
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
