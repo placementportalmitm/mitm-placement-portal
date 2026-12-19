@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
 import { TpoFeedback } from "@/components/tpo-feedback";
+import { TpoAnalytics } from "@/components/tpo-analytics";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { TpoEligibility } from "@/components/tpo-eligibility";
@@ -66,7 +67,7 @@ async function readStudentDirectory(): Promise<Student[]> {
 export default function TPODashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback">("recruiters");
+    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics">("recruiters");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -211,11 +212,15 @@ export default function TPODashboard() {
                     <button onClick={() => { setRosterJobId(null); setActiveTab("jobs"); }} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Campus Drives
                     </button>
+                    <button onClick={() => setActiveTab("analytics")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "analytics" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Placement analytics
+                    </button>
                     <button onClick={() => setActiveTab("feedback")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "feedback" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Feedback
                     </button>
                 </div>
 
+                {activeTab === "analytics" && <TpoAnalytics />}
                 {activeTab === "feedback" && <TpoFeedback jobs={jobs} />}
 
                 {/* --- VIEW: RECRUITERS --- */}
