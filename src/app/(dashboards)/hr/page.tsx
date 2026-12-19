@@ -7,6 +7,7 @@ import { ManageDrive } from "@/components/manage-drive";
 import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
 import { HRApplicants } from "@/components/hr-applicants";
 import { IssueOffer } from "@/components/issue-offer";
+import { FinalSelectionImport } from "@/components/final-selection-import";
 import { HROfferHistory } from "@/components/offer-history";
 import { InterviewCalendar } from "@/components/interview-calendar";
 import { RecruitmentAnalytics } from "@/components/recruitment-analytics";
@@ -51,6 +52,8 @@ export default function HRDashboard() {
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    const [issuedCount, setIssuedCount] = useState(0);
 
     const [fullName, setFullName] = useState("");
     const [companyName, setCompanyName] = useState("");
@@ -252,6 +255,7 @@ export default function HRDashboard() {
         if (preserveFilters && openDrive.current !== job.id) return;
         const request = ++applicantRequest.current;
         if (!preserveFilters) {
+            setIssuedCount(0);
             openDrive.current = job.id;
             setSelectedJob(job);
             setApplicants([]);
@@ -372,6 +376,13 @@ export default function HRDashboard() {
                                     <span role="status" className={"text-xs font-semibold " + (live && !applicantsError ? "text-emerald-800" : "text-slate-600")}>
                                         {applicantsError ? "Refresh failed" : live ? "● Live updates" : "Checking every 30 seconds"}
                                     </span>
+                                    {!selectedJob.cancelled_at && hasRecruiterApproval(profile) && (
+                                        <button type="button" disabled={loadingApplicants || applicantsError}
+                                            onClick={() => { setIssuedCount(0); setImportOpen(true); }}
+                                            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                                            Import final list
+                                        </button>
+                                    )}
                                     <button type="button" disabled={loadingApplicants} onClick={() => void fetchApplicants(selectedJob, true)}
                                         className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
                                         Refresh applicants
@@ -379,6 +390,9 @@ export default function HRDashboard() {
                                 </div>
                             </div>
 
+                            {issuedCount > 0 && <p role="status" className="bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
+                                {issuedCount} {issuedCount === 1 ? "offer" : "offers"} issued. See Offer history for responses.
+                            </p>}
                             {loadingApplicants ? (
                                 <div className="p-12 text-center text-gray-500">Loading applicants...</div>
                             ) : applicantsError && !applicants.length ? (
@@ -590,6 +604,15 @@ export default function HRDashboard() {
                         setReceipt(message);
                         void fetchHRData();
                     }} />}
+                {importOpen && selectedJob && (
+                    <FinalSelectionImport key={selectedJob.id} job={selectedJob} recruiter={profile}
+                        onClose={() => setImportOpen(false)}
+                        onIssued={count => {
+                            setImportOpen(false);
+                            setIssuedCount(count);
+                            void fetchApplicants(selectedJob, true);
+                        }} />
+                )}
                 {offerModalApp && selectedJob && (
                     <IssueOffer applicant={offerModalApp} recruiter={profile} job={selectedJob}
                         stale={!!selectedJob.cancelled_at || applicantsError || !applicants.some(row => row.id === offerModalApp.id && row.updated_at === offerModalApp.updated_at)}
