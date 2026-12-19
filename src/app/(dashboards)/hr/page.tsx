@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import { JobDescriptionGenerator } from "@/components/job-description-generator";
 import { ManageDrive } from "@/components/manage-drive";
 import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
 import { HRApplicants } from "@/components/hr-applicants";
@@ -117,6 +118,10 @@ export default function HRDashboard() {
                     openDrive.current = null;
                     setSelectedJob(null);
                     setManaging(null);
+                    setShowNewJobForm(false);
+                    setJobTitle("");
+                    setJobDesc("");
+                    setRequiredSkills("");
                     setReceipt("");
                     setAnalyticsDrive(null);
                     setCalendar(false);
@@ -169,7 +174,7 @@ export default function HRDashboard() {
         setLoading(true);
         setError(null);
         const { data: authData } = await supabase.auth.getUser();
-        if (!authData.user || !profile || !hasRecruiterApproval(profile)) {
+        if (!authData.user || authData.user.id !== profile?.id || !hasRecruiterApproval(profile)) {
             setError("TPO approval is required to publish a drive.");
             setLoading(false);
             return;
@@ -183,6 +188,10 @@ export default function HRDashboard() {
 
         try {
             const skills = parseSkills(requiredSkills);
+            if (!jobTitle.trim() || !location.trim()) {
+                setLoading(false);
+                return setError("Enter a job title and location.");
+            }
             if (!skills.length || !jobDesc.trim()) {
                 setError("Enter a job description and at least one required skill.");
                 setLoading(false);
@@ -193,14 +202,15 @@ export default function HRDashboard() {
                 setLoading(false);
                 return setError("Choose a future application deadline in IST.");
             }
-            const embedding = await matchingEmbedding(jobDesc);
+            const description = jobDesc.trim();
+            const embedding = await matchingEmbedding(description);
 
             const { error: insertError } = await supabase.from("jobs").insert({
                 recruiter_id: authData.user.id,
-                title: jobTitle,
-                description: jobDesc,
+                title: jobTitle.trim(),
+                description,
                 required_skills: skills,
-                location: location,
+                location: location.trim(),
                 ctc_lpa: parseFloat(ctc),
                 tier: tier,
                 min_cgpa: parseFloat(minCgpa),
@@ -221,6 +231,11 @@ export default function HRDashboard() {
             else {
                 setRequiredSkills("");
                 setJobDesc("");
+                setJobTitle("");
+                setLocation("");
+                setCtc("");
+                setDeadline("");
+                setReceipt(embedding ? "Campus drive published." : "Campus drive published. AI matching is currently unavailable.");
                 setShowNewJobForm(false);
                 await fetchHRData();
             }
@@ -485,15 +500,15 @@ export default function HRDashboard() {
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Role / Job Title</label>
-                                        <input type="text" required value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" placeholder="e.g. Software Development Engineer" />
+                                        <input type="text" aria-label="Role / Job Title" required maxLength={180} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" placeholder="e.g. Software Development Engineer" />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Location</label>
-                                        <input type="text" required value={location} onChange={(e) => setLocation(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" placeholder="e.g. Bangalore, Remote" />
+                                        <input type="text" aria-label="Location" required value={location} onChange={(e) => setLocation(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" placeholder="e.g. Bangalore, Remote" />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">CTC (in LPA)</label>
-                                        <input type="number" step="0.1" required value={ctc} onChange={(e) => setCtc(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" placeholder="e.g. 12.5" />
+                                        <input type="number" aria-label="CTC (in LPA)" step="0.01" min="0.01" max="999.99" required value={ctc} onChange={(e) => setCtc(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" placeholder="e.g. 12.5" />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Job Tier</label>
@@ -534,10 +549,16 @@ export default function HRDashboard() {
                                     </div>
                                 </div>
 
-                                <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100">
-                                    <label className="block text-sm font-bold text-indigo-900 mb-1">Job Description & Tech Stack (For AI Matching)</label>
+                                <JobDescriptionGenerator title={jobTitle} description={jobDesc} skills={requiredSkills}
+                                    disabled={loading} onApply={(text, skills) => {
+                                        setJobDesc(text);
+                                        setRequiredSkills(skills);
+                                        setError(null);
+                                    }} />
+                                <div>
+                                    <label htmlFor="job-description" className="block text-sm font-bold text-gray-900 mb-1">Job description and responsibilities</label>
                                     <p className="text-xs text-indigo-700 mb-3">Gemini compares the description with each applicant’s listed skills to rank applicants.</p>
-                                    <textarea required rows={5} value={jobDesc} onChange={(e) => setJobDesc(e.target.value)} className="block w-full rounded-md border border-indigo-300 px-3 py-2 text-gray-900 shadow-sm" placeholder="e.g. We are looking for a developer with expertise in React, Next.js, Node.js, and PostgreSQL..."></textarea>
+                                    <textarea id="job-description" required maxLength={20000} rows={8} value={jobDesc} onChange={(e) => setJobDesc(e.target.value)} className="block w-full rounded-md border border-indigo-300 px-3 py-2 text-gray-900 shadow-sm" placeholder="e.g. We are looking for a developer with expertise in React, Next.js, Node.js, and PostgreSQL..."></textarea>
                                 </div>
 
                                 <div>
@@ -550,7 +571,7 @@ export default function HRDashboard() {
 
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700">Application deadline (IST)</label>
-                                    <input type="datetime-local" required value={deadline} onChange={(e) => setDeadline(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
+                                    <input type="datetime-local" aria-label="Application deadline (IST)" required value={deadline} onChange={(e) => setDeadline(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900" />
                                 </div>
 
                                 {error && <div className="text-sm text-red-600 font-medium p-3 bg-red-50 rounded-md">{error}</div>}

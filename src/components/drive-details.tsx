@@ -1,3 +1,5 @@
+import { descriptionSections } from "@/lib/job-description";
+
 export type StudentDrive = {
     id: string;
     company_name: string | null;
@@ -44,7 +46,7 @@ export function DriveDetails({ job, closed, bookmark }: { job: StudentDrive; clo
     const branches = cleanList(job.allowed_departments);
     const deadline = Date.parse(job.deadline);
     const company = job.company_name?.trim() || "Company not listed";
-    const description = job.description?.trim();
+    const { overview, responsibilities } = descriptionSections(job.description?.trim() ?? "");
     const heading = "text-sm font-semibold text-slate-900";
 
     return (
@@ -78,8 +80,14 @@ export function DriveDetails({ job, closed, bookmark }: { job: StudentDrive; clo
             </header>
             <section className="border-t border-slate-200 pt-4">
                 <h4 className={heading}>Job description</h4>
-                <p className="mt-1.5 whitespace-pre-wrap leading-6">{description || "No description provided."}</p>
+                <p className="mt-1.5 whitespace-pre-wrap leading-6">{overview || "No description provided."}</p>
             </section>
+            {!!responsibilities.length && <section>
+                <h4 className={heading}>Responsibilities</h4>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5 leading-6">
+                    {responsibilities.map((line, index) => <li key={index}>{line}</li>)}
+                </ul>
+            </section>}
             <section>
                 <h4 className={heading}>Required skills</h4>
                 {skills.length ? (

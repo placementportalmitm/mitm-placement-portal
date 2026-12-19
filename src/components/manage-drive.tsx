@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { JobDescriptionGenerator } from "./job-description-generator";
 import { supabase } from "@/lib/supabase";
 import { actionLabels, branches, deadlineError, type DriveAction, type ManagedDrive } from "@/lib/drive-management";
 import { formatStageTime, fromCampusInput, toCampusInput } from "@/lib/application-history";
@@ -19,13 +20,20 @@ const submit = {
 };
 
 function DriveFields({ job }: { job: ManagedDrive }) {
+    const [title, setTitle] = useState(job.title);
+    const [description, setDescription] = useState(job.description ?? "");
+    const [skills, setSkills] = useState(job.required_skills?.join(", ") ?? "");
     const choices = Array.from(new Set([...branches, ...(job.allowed_departments ?? [])]));
     return <>
-        <label className="block">Job title<input className={field} name="title" required maxLength={180} defaultValue={job.title} /></label>
+        <label className="block">Job title<input className={field} name="title" required maxLength={180} value={title} onChange={e => setTitle(e.target.value)} /></label>
         <label className="block">Work location<input className={field} name="location" required maxLength={180} defaultValue={job.location ?? ""} /></label>
-        <label className="block">Job description<textarea name="description" required rows={5} maxLength={20000} className={field} defaultValue={job.description ?? ""} /></label>
+        <JobDescriptionGenerator title={title} description={description} skills={skills} onApply={(text, nextSkills) => {
+            setDescription(text);
+            setSkills(nextSkills);
+        }} />
+        <label className="block">Job description and responsibilities<textarea name="description" required rows={8} maxLength={20000} className={field} value={description} onChange={e => setDescription(e.target.value)} /></label>
         <label className="block">Required skills
-            <input name="skills" className={field} required defaultValue={job.required_skills?.join(", ")} />
+            <input name="skills" className={field} required value={skills} onChange={e => setSkills(e.target.value)} />
             <span className="text-xs font-normal text-slate-600">Separate skills with commas.</span>
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
