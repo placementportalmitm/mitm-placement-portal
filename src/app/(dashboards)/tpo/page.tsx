@@ -2,12 +2,13 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import { useDriveClock } from "@/lib/use-drive-clock";
-import { driveState } from "@/lib/drive-management";
 import { DocumentDownload } from "@/components/student-document";
 import { TpoFeedback } from "@/components/tpo-feedback";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
+import { TpoEligibility } from "@/components/tpo-eligibility";
+import { driveState } from "@/lib/drive-management";
+import { useDriveClock } from "@/lib/use-drive-clock";
 import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 
@@ -69,10 +70,12 @@ export default function TPODashboard() {
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
-    const [students, setStudents] = useState<Student[]>([]);
+    const [students, setStudents] = useState<Student[] | null>(null);
     const [reviewingId, setReviewingId] = useState<string | null>(null);
     const [reviewNotice, setReviewNotice] = useState("");
     const [jobs, setJobs] = useState<Job[]>([]);
+    const [jobsError, setJobsError] = useState(false);
+    const [rosterJobId, setRosterJobId] = useState<string | null>(null);
     const [now] = useDriveClock(jobs);
 
     useEffect(() => {
@@ -92,9 +95,10 @@ export default function TPODashboard() {
                 ]);
                 if (request !== latestRequest) return;
                 setRecruiters(recruiterRes.data ?? []);
-                setStudents(studentRes ?? []);
+                setStudents(studentRes);
                 setReviewNotice(studentRes ? "" : "Could not load the student directory. Reload the page to try again.");
                 setJobs((jobRes.data ?? []) as unknown as Job[]);
+                setJobsError(Boolean(jobRes.error));
                 setFetching(false);
             } catch {
                 if (request === latestRequest) router.replace("/login");
@@ -147,7 +151,7 @@ export default function TPODashboard() {
                 setReviewNotice(error.message);
                 return;
             }
-            setStudents(prev => prev.map(s => s.id === student.id ? { ...s, academic_verified_at: data } : s));
+            setStudents(prev => prev?.map(s => s.id === student.id ? { ...s, academic_verified_at: data } : s) ?? null);
             setReviewNotice(`Academic record verified for ${student.full_name}.`);
         } catch {
             setReviewNotice("Could not refresh the review. Reload the directory to see the current record.");
@@ -162,7 +166,7 @@ export default function TPODashboard() {
             p_student_id: studentId, p_blacklisted: newStatus, p_placed: null, p_tier: null,
         });
         if (error) alert("Failed to update blacklist status: " + error.message);
-        else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_blacklisted: newStatus } : s));
+        else setStudents(prev => prev?.map(s => s.id === studentId ? { ...s, is_blacklisted: newStatus } : s) ?? null);
     };
 
     const handlePlacementUpdate = async (studentId: string, isPlaced: boolean, tier: string | null) => {
@@ -171,13 +175,14 @@ export default function TPODashboard() {
             p_student_id: studentId, p_blacklisted: null, p_placed: isPlaced, p_tier: finalTier,
         });
         if (error) alert("Failed to update placement status: " + error.message);
-        else setStudents(prev => prev.map(s => s.id === studentId ? { ...s, is_placed: isPlaced, current_offer_tier: finalTier } : s));
+        else setStudents(prev => prev?.map(s => s.id === studentId ? { ...s, is_placed: isPlaced, current_offer_tier: finalTier } : s) ?? null);
     };
 
     if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading TPO Master Portal...</div>;
 
     const pendingRecruiters = recruiters.filter(r => !hasRecruiterApproval(r));
     const verifiedRecruiters = recruiters.filter(hasRecruiterApproval);
+    const rosterJob = activeTab === "jobs" ? jobs.find(job => job.id === rosterJobId) : undefined;
 
     return (
         <div className="min-h-screen bg-gray-50 p-6 md:p-10">
@@ -203,7 +208,7 @@ export default function TPODashboard() {
                     <button onClick={() => setActiveTab("students")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "students" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Student Directory
                     </button>
-                    <button onClick={() => setActiveTab("jobs")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                    <button onClick={() => { setRosterJobId(null); setActiveTab("jobs"); }} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Campus Drives
                     </button>
                     <button onClick={() => setActiveTab("feedback")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "feedback" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
@@ -271,7 +276,7 @@ export default function TPODashboard() {
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white divide-y divide-gray-200">
-                                    {students.map(student => (
+                                    {students?.map(student => (
                                         <tr key={student.id}>
                                             <td className="px-6 py-4">
                                                 <div className="font-bold text-gray-900">{student.full_name}</div>
@@ -343,22 +348,31 @@ export default function TPODashboard() {
                 )}
 
                 {/* --- VIEW: JOBS --- */}
-                {activeTab === "jobs" && (
+                {rosterJob && (
+                    <TpoEligibility key={rosterJob.id} jobId={rosterJob.id} onBack={() => setRosterJobId(null)} />
+                )}
+                {activeTab === "jobs" && !rosterJob && (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {jobs.map(job => (
+                        {jobsError && <p role="alert">Could not load campus drives. Reload the page to try again.</p>}
+                        {!jobsError && jobs.length === 0 && <p>No campus drives have been posted.</p>}
+                        {jobs.map(job => {
+                            const open = driveState(job, now) === "Open";
+                            return (
                             <div key={job.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
                                 <div>
                                     <div className="flex justify-between items-start mb-2">
                                         <h3 className="font-bold text-gray-900">{job.title}</h3>
-                                        <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${driveState(job, now) === "Open" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+                                        <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${open ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
                                             {driveState(job, now)}
                                         </span>
                                     </div>
                                     <p className="text-sm font-semibold text-indigo-600">{job.recruiters?.company_name}</p>
                                     <p className="text-sm text-gray-600 font-medium mt-3">💰 {job.ctc_lpa} LPA ({job.tier})</p>
                                 </div>
+                                <button onClick={() => setRosterJobId(job.id)} className="mt-5 w-full rounded-lg bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">View eligible students</button>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
