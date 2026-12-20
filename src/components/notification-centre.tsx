@@ -16,7 +16,9 @@ type Notice = {
     drive_label: string | null;
     drive_summary: string | null;
     drive_deadline: string | null;
-    kind: "placement" | "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
+    announcement_title: string | null;
+    announcement_body: string | null;
+    kind: "announcement" | "placement" | "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
     created_at: string;
     is_read: boolean;
     event_kind: string | null;
@@ -28,6 +30,7 @@ type Notice = {
 
 function titleFor(item: Notice) {
     switch (item.kind) {
+        case "announcement": return item.announcement_title;
         case "placement": return placementNotice(item.event_kind);
         case "drive_update": return noticeTitles[item.event_kind as keyof typeof noticeTitles] ?? "Campus drive updated";
         case "drive": return "New eligible drive";
@@ -60,7 +63,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
     const load = useCallback(async () => {
         const sequence = ++request.current;
         let query = supabase.from("student_notifications")
-            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at,drive_label,drive_summary,drive_deadline,placement_reason,placement_until")
+            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at,drive_label,drive_summary,drive_deadline,placement_reason,placement_until,announcement_title,announcement_body")
             .eq("student_id", studentId).order("created_at", { ascending: false }).order("id", { ascending: false })
             .limit(limit + 1);
         if (unreadOnly) query = query.eq("is_read", false);
@@ -204,8 +207,10 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
                     return <li key={item.id} className={"flex items-start gap-3 px-5 py-4 " + (item.is_read ? "" : "bg-indigo-50/60")}>
                         <span aria-hidden="true" className={"mt-1.5 size-2 shrink-0 rounded-full " + (item.is_read ? "bg-slate-200" : "bg-indigo-600")} />
                         <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+                            {item.kind === "announcement" && <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Placement office</p>}
                             <p className="font-semibold">{titleFor(item)}</p>
-                            {item.kind === "placement" ? <>
+                            {item.kind === "announcement" ? <p className="whitespace-pre-wrap leading-6">{item.announcement_body}</p>
+                            : item.kind === "placement" ? <>
                                 <p className="whitespace-pre-wrap">{item.placement_reason}</p>
                                 {item.event_kind === "suspended" && <p className="text-xs text-slate-700">
                                     {item.placement_until ? "Scheduled end · " + formatStageTime(item.placement_until) : "Until the placement office restores eligibility"}

@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
 import { TpoFeedback } from "@/components/tpo-feedback";
 import { TpoAnalytics } from "@/components/tpo-analytics";
+import { TpoAnnouncements } from "@/components/tpo-announcements";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { TpoEligibility } from "@/components/tpo-eligibility";
@@ -57,7 +58,7 @@ async function readStudentDirectory(): Promise<Student[]> {
 export default function TPODashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics">("recruiters");
+    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements">("recruiters");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -202,6 +203,7 @@ export default function TPODashboard() {
     const pendingRecruiters = recruiters.filter(r => !hasRecruiterApproval(r));
     const verifiedRecruiters = recruiters.filter(hasRecruiterApproval);
     const rosterJob = activeTab === "jobs" ? jobs.find(job => job.id === rosterJobId) : undefined;
+    const branches = Array.from(new Set((students ?? []).map(s => s.branch?.trim() || s.department?.trim()).filter(Boolean))).sort();
     const search = studentSearch.trim().toLowerCase();
     const directory = students?.filter(s => (!suspendedOnly || s.is_blacklisted) &&
         [s.usn, s.full_name].some(value => value?.toLowerCase().includes(search)));
@@ -233,6 +235,9 @@ export default function TPODashboard() {
                     <button onClick={() => { setRosterJobId(null); setActiveTab("jobs"); }} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Campus Drives
                     </button>
+                    <button onClick={() => setActiveTab("announcements")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "announcements" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Announcements
+                    </button>
                     <button onClick={() => setActiveTab("analytics")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "analytics" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Placement analytics
                     </button>
@@ -242,6 +247,7 @@ export default function TPODashboard() {
                 </div>
 
                 {activeTab === "analytics" && <TpoAnalytics />}
+                {activeTab === "announcements" && <TpoAnnouncements branches={branches} drives={jobs} />}
                 {activeTab === "feedback" && <TpoFeedback jobs={jobs} />}
 
                 {/* --- VIEW: RECRUITERS --- */}
@@ -392,7 +398,7 @@ export default function TPODashboard() {
                 )}
                 {activeTab === "jobs" && !rosterJob && (
                     <TpoDrives jobs={jobs} failed={jobsError} showRoster={setRosterJobId}
-                        branches={Array.from(new Set((students ?? []).map(s => s.branch?.trim() || s.department?.trim()).filter(Boolean))).sort()}
+                        branches={branches}
                         update={rows => { setJobs(rows ?? []); setJobsError(!rows); }} />
                 )}
             </div>
