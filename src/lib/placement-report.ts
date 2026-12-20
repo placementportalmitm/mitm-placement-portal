@@ -38,7 +38,7 @@ function totals() {
 
 export type ReportTable = {
     name: string;
-    columns: [string, number, ("lpa" | "integer")?][];
+    columns: [string, number, ("lpa" | "integer" | "percent")?][];
     rows: (string | number | null)[][];
 };
 

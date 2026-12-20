@@ -99,8 +99,8 @@ BEGIN
 
     FOREACH person IN ARRAY ARRAY[student,other_hr,tpo] LOOP
         PERFORM set_config('request.jwt.claim.sub',person::text,true);
-        IF EXISTS(SELECT FROM public.recruitment_board_updates WHERE job_id=drive)
-            THEN RAISE EXCEPTION 'Other account read a drive signal'; END IF;
+        IF (EXISTS(SELECT FROM public.recruitment_board_updates WHERE job_id=drive)) IS DISTINCT FROM (person=tpo)
+            THEN RAISE EXCEPTION 'A drive signal had the wrong audience'; END IF;
         UPDATE public.applications SET status='absent' WHERE job_id=drive;
         IF FOUND THEN RAISE EXCEPTION 'Unauthorized move'; END IF;
         IF person=student AND (SELECT count(*) FROM public.application_events WHERE status='aptitude_cleared')<>1

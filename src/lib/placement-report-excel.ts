@@ -1,5 +1,6 @@
 import writeExcelFile, { type CellObject, type Row } from "write-excel-file/universal-single-thread";
 import type { PlacementReport, ReportTable } from "./placement-report";
+import type { Monitor } from "./drive-monitor";
 
 const navy = "#132F4C", teal = "#006B67", pale = "#EAF4F3";
 
@@ -35,8 +36,11 @@ function overview({ summary: s, stats: o, notes }: PlacementReport): ReportTable
     };
 }
 
-export async function placementExcel(report: PlacementReport) {
-    const sheets = [overview(report), ...report.tables].map(({ name, columns, rows }) => {
+export async function placementExcel(report: PlacementReport | Monitor) {
+    const first = "headline" in report ? { ...report.summary, rows: [
+        ...report.summary.rows, ...report.notes.map(note => ["Report method",null,note]),
+    ] } : overview(report);
+    const sheets = [first, ...report.tables].map(({ name, columns, rows }) => {
         const count = columns.length;
         const data: Row[] = [
             band("MITM     /     " + report.institution, count, navy, 14),
@@ -55,7 +59,7 @@ export async function placementExcel(report: PlacementReport) {
                 if (typeof value !== "number") return { ...style, type: String, value: value ?? "—", wrap: true };
                 const unit = name === "Overview" ? row[2] : columns[i][2];
                 return { ...style, type: Number, value, align: "right",
-                    format: unit === "%" ? "0.0%" : unit === "LPA" || unit === "lpa" ? "0.00" : "#,##0" };
+                    format: unit === "%" || unit === "percent" ? "0.0%" : unit === "LPA" || unit === "lpa" ? "0.00" : "#,##0" };
             }));
         });
         if (!rows.length) data.push(band("No matching records.", count, pale));

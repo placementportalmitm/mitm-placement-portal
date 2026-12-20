@@ -6,6 +6,7 @@ import { JobDescriptionGenerator } from "@/components/job-description-generator"
 import { ManageDrive } from "@/components/manage-drive";
 import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
 import { HRApplicants } from "@/components/hr-applicants";
+import { DriveMonitor } from "@/components/drive-monitor";
 import { IssueOffer } from "@/components/issue-offer";
 import { FinalSelectionImport } from "@/components/final-selection-import";
 import { HROfferHistory } from "@/components/offer-history";
@@ -43,6 +44,7 @@ export default function HRDashboard() {
     const [selectedJob, setSelectedJob] = useState<Job | null>(null);
     const [calendar, setCalendar] = useState(false);
     const [analyticsDrive, setAnalyticsDrive] = useState<string | null>(null);
+    const [attendanceDrive, setAttendanceDrive] = useState<string | null>(null);
     const [applicants, setApplicants] = useState<Application[]>([]);
     const [loadingApplicants, setLoadingApplicants] = useState(false);
     const [applicantsError, setApplicantsError] = useState(false);
@@ -127,6 +129,7 @@ export default function HRDashboard() {
                     setRequiredSkills("");
                     setReceipt("");
                     setAnalyticsDrive(null);
+                    setAttendanceDrive(null);
                     setCalendar(false);
                     setHistoryOpen(false);
                     setApplicants([]);
@@ -363,6 +366,8 @@ export default function HRDashboard() {
                         <HROfferHistory key={profile.id} recruiterId={profile.id} onBack={() => setHistoryOpen(false)} />
                     ) : calendar && hasRecruiterApproval(profile) ? (
                         <InterviewCalendar recruiterId={profile.id} onBack={() => setCalendar(false)} />
+                    ) : attendanceDrive && hasRecruiterApproval(profile) ? (
+                        <DriveMonitor key={attendanceDrive} jobId={attendanceDrive} onBack={() => setAttendanceDrive(null)} />
                     ) : analyticsDrive !== null && hasRecruiterApproval(profile) ? (
                         <RecruitmentAnalytics initialDrive={analyticsDrive} jobs={jobs} onBack={() => setAnalyticsDrive(null)} />
                     ) : selectedJob ? (
@@ -489,6 +494,12 @@ export default function HRDashboard() {
                                             <button onClick={() => fetchApplicants(job)} className="mt-5 w-full bg-gray-50 hover:bg-indigo-50 hover:text-indigo-700 text-gray-700 py-2.5 rounded-md text-sm font-bold border border-gray-200 transition">
                                                 View Applicants →
                                             </button>
+                                            {hasRecruiterApproval(profile) && (
+                                                <button type="button" onClick={() => setAttendanceDrive(job.id)}
+                                                    className="mt-3 py-1 text-sm font-semibold text-teal-800 hover:underline">
+                                                    Live attendance
+                                                </button>
+                                            )}
                                             {hasRecruiterApproval(profile) && (
                                                 <button type="button" onClick={() => setAnalyticsDrive(job.id)}
                                                     className="mt-3 py-1 text-sm font-semibold text-indigo-700 hover:underline">
