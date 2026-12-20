@@ -6,6 +6,9 @@ import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
 import { TpoFeedback } from "@/components/tpo-feedback";
 import { TpoAnalytics } from "@/components/tpo-analytics";
+import { TpoReports } from "@/components/tpo-reports";
+import { GraduationBatches } from "@/components/graduation-batches";
+import { batchLabel } from "@/lib/placement-report";
 import { TpoAnnouncements } from "@/components/tpo-announcements";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
@@ -29,6 +32,7 @@ interface Student extends Omit<StudentDocuments, "resume_url"> {
     id: string;
     full_name: string;
     usn: string;
+    graduation_year: number | null;
     branch: string | null;
     department: string;
     cgpa: number;
@@ -41,7 +45,7 @@ interface Student extends Omit<StudentDocuments, "resume_url"> {
     is_blacklisted: boolean;
 }
 
-const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
+const studentColumns = "id,full_name,usn,graduation_year,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
 
 async function readStudentDirectory(): Promise<Student[]> {
     const students: Student[] = [];
@@ -58,7 +62,7 @@ async function readStudentDirectory(): Promise<Student[]> {
 export default function TPODashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements">("recruiters");
+    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements" | "reports">("recruiters");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -241,12 +245,16 @@ export default function TPODashboard() {
                     <button onClick={() => setActiveTab("analytics")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "analytics" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Placement analytics
                     </button>
+                    <button onClick={() => setActiveTab("reports")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "reports" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Placement reports
+                    </button>
                     <button onClick={() => setActiveTab("feedback")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "feedback" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Feedback
                     </button>
                 </div>
 
                 {activeTab === "analytics" && <TpoAnalytics />}
+                {activeTab === "reports" && <TpoReports directory={() => setActiveTab("students")} />}
                 {activeTab === "announcements" && <TpoAnnouncements branches={branches} drives={jobs} />}
                 {activeTab === "feedback" && <TpoFeedback jobs={jobs} />}
 
@@ -303,6 +311,8 @@ export default function TPODashboard() {
                                     <input type="checkbox" checked={suspendedOnly} onChange={e => setSuspendedOnly(e.target.checked)} />
                                     Suspended only ({students?.filter(s => s.is_blacklisted).length ?? 0})
                                 </label>
+                                {students && <GraduationBatches students={students} saved={(ids, year) =>
+                                    setStudents(rows => rows?.map(s => ids.has(s.id) ? { ...s, graduation_year: year } : s) ?? null)} />}
                             </div>
                             {directory?.length === 0 && <p className="mt-3 text-sm text-slate-600">No students match this view.</p>}
                         </div>
@@ -323,6 +333,7 @@ export default function TPODashboard() {
                                             <td className="px-6 py-4">
                                                 <div className="font-bold text-gray-900">{student.full_name}</div>
                                                 <div className="text-sm text-gray-500">{student.usn}</div>
+                                                <div className="mt-1 text-xs font-semibold text-teal-800">{batchLabel(student.graduation_year ?? 0)}</div>
                                             </td>
                                             <td className="px-6 py-4 text-sm text-gray-800">
                                                 <div>{student.branch?.trim() || student.department?.trim() || "Branch missing"}</div>
