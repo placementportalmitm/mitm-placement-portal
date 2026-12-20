@@ -115,10 +115,11 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub',second_student::text,true);
     UPDATE public.students SET resume_url=id||'/resume/'||id||'.pdf' WHERE id=second_student;
     PERFORM set_config('request.jwt.claim.sub',tpo::text,true);
-    PERFORM public.set_student_restriction(second_student,true,NULL,NULL);
+    PERFORM public.change_suspension(second_student,'suspend','Attendance review',NULL,NULL);
     roster := public.tpo_eligibility_roster(drive);
     ASSERT roster#>>'{counts,outstanding}'='0' AND roster::text LIKE '%Placement restriction%';
-    PERFORM public.set_student_restriction(second_student,false,NULL,NULL);
+    PERFORM public.change_suspension(second_student,'restore','Review complete',NULL,
+        (public.suspension_history(second_student)#>>'{0,id}')::uuid);
 
     -- An offer for another job changes today's qualification without erasing an application.
     PERFORM set_config('request.jwt.claim.sub',hr::text,true);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { noticeTitles } from "@/lib/drive-management";
+import { placementNotice } from "@/lib/placement-suspensions";
 import { supabase } from "@/lib/supabase";
 import { disableAlerts, enableAlerts, hasAlerts, supportsAlerts } from "@/lib/browser-alerts";
 import { eventTitle, formatInterviewTime, formatStageTime } from "@/lib/application-history";
@@ -9,11 +10,13 @@ import type { StudentDrive } from "./drive-details";
 
 type Notice = {
     id: string;
-    job_id: string;
+    job_id: string | null;
+    placement_reason: string | null;
+    placement_until: string | null;
     drive_label: string | null;
     drive_summary: string | null;
     drive_deadline: string | null;
-    kind: "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
+    kind: "placement" | "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
     created_at: string;
     is_read: boolean;
     event_kind: string | null;
@@ -25,6 +28,7 @@ type Notice = {
 
 function titleFor(item: Notice) {
     switch (item.kind) {
+        case "placement": return placementNotice(item.event_kind);
         case "drive_update": return noticeTitles[item.event_kind as keyof typeof noticeTitles] ?? "Campus drive updated";
         case "drive": return "New eligible drive";
         case "deadline": return "Eligible drive · Applications closing soon";
@@ -56,7 +60,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
     const load = useCallback(async () => {
         const sequence = ++request.current;
         let query = supabase.from("student_notifications")
-            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at,drive_label,drive_summary,drive_deadline")
+            .select("id,job_id,kind,event_kind,stage,created_at,is_read,deadline,interview_at,interview_end_at,drive_label,drive_summary,drive_deadline,placement_reason,placement_until")
             .eq("student_id", studentId).order("created_at", { ascending: false }).order("id", { ascending: false })
             .limit(limit + 1);
         if (unreadOnly) query = query.eq("is_read", false);
@@ -102,7 +106,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
             }, payload => {
                 if (!active) return;
                 void load();
-                if (payload.eventType === "INSERT" && (payload.new.deadline || payload.new.kind === "drive_update")) void refresh(studentId);
+                if (payload.eventType === "INSERT" && (payload.new.deadline || payload.new.kind === "drive_update" || payload.new.kind === "placement")) void refresh(studentId);
             })
             .on("system", {}, event => {
                 if (event.extension !== "postgres_changes" || !active) return;
@@ -193,7 +197,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
             {!error && !items.length && <p className="p-8 text-center text-slate-600">{unreadOnly ? "You’re all caught up." : "No updates yet. Eligible drives and application updates will appear here."}</p>}
             <ul className="divide-y divide-slate-100">
                 {items.map(item => {
-                    const job = drives.get(item.job_id);
+                    const job = item.job_id ? drives.get(item.job_id) : undefined;
                     const showDrive = !!item.deadline || (item.kind === "drive_update" && !job?.application_status);
                     const target = item.kind === "offer" ? "official-offers" :
                         showDrive ? "drive-" + item.job_id : "application-" + item.job_id;
@@ -201,7 +205,12 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
                         <span aria-hidden="true" className={"mt-1.5 size-2 shrink-0 rounded-full " + (item.is_read ? "bg-slate-200" : "bg-indigo-600")} />
                         <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
                             <p className="font-semibold">{titleFor(item)}</p>
-                            <p>{item.drive_label ?? (job ? [job.company_name, job.title].filter(Boolean).join(" · ") : "Campus drive")}</p>
+                            {item.kind === "placement" ? <>
+                                <p className="whitespace-pre-wrap">{item.placement_reason}</p>
+                                {item.event_kind === "suspended" && <p className="text-xs text-slate-700">
+                                    {item.placement_until ? "Scheduled end · " + formatStageTime(item.placement_until) : "Until the placement office restores eligibility"}
+                                </p>}
+                            </> : <p>{item.drive_label ?? (job ? [job.company_name, job.title].filter(Boolean).join(" · ") : "Campus drive")}</p>}
                             {item.drive_summary && <p className="text-sm text-slate-700">{item.drive_summary}</p>}
                             {item.drive_deadline && <p className="text-xs">Deadline at this update · {formatStageTime(item.drive_deadline)}</p>}
                             {item.deadline && <p className="text-xs">{job?.application_status ? "Already applied" :

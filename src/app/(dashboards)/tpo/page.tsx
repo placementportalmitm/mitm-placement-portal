@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { PlacementDiscipline } from "@/components/placement-discipline";
 import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
 import { TpoFeedback } from "@/components/tpo-feedback";
@@ -61,6 +62,9 @@ export default function TPODashboard() {
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
     const [students, setStudents] = useState<Student[] | null>(null);
+    const [discipline, setDiscipline] = useState<Student | null>(null);
+    const [studentSearch, setStudentSearch] = useState("");
+    const [suspendedOnly, setSuspendedOnly] = useState(false);
     const [reviewingId, setReviewingId] = useState<string | null>(null);
     const [reviewNotice, setReviewNotice] = useState("");
     const [jobs, setJobs] = useState<TpoDrive[]>([]);
@@ -149,14 +153,40 @@ export default function TPODashboard() {
         }
     };
 
-    const handleToggleBlacklist = async (studentId: string, currentStatus: boolean) => {
-        const newStatus = !currentStatus;
-        const { error } = await supabase.rpc("set_student_restriction", {
-            p_student_id: studentId, p_blacklisted: newStatus, p_placed: null, p_tier: null,
-        });
-        if (error) alert("Failed to update blacklist status: " + error.message);
-        else setStudents(prev => prev?.map(s => s.id === studentId ? { ...s, is_blacklisted: newStatus } : s) ?? null);
-    };
+    const updateSuspension = useCallback((id: string, active: boolean) => {
+        setStudents(rows => rows?.map(s => s.id === id ? { ...s, is_blacklisted: active } : s) ?? null);
+    }, []);
+
+    // Reconcile expiries and other officers' actions without fetching private histories.
+    useEffect(() => {
+        if (activeTab !== "students" || discipline) return;
+        let current = true;
+        async function refresh() {
+            if (document.hidden) return;
+            try {
+                const restricted = new Set<string>();
+                for (let start = 0; ; start += 500) {
+                    const { data, error } = await supabase.from("students").select("id")
+                        .eq("is_blacklisted", true).order("id").range(start, start + 499);
+                    if (!current) return;
+                    if (error) throw error;
+                    data.forEach(row => restricted.add(row.id));
+                    if (data.length < 500) break;
+                }
+                setStudents(rows => rows?.map(s => ({ ...s, is_blacklisted: restricted.has(s.id) })) ?? null);
+            } catch {
+                if (current) setReviewNotice("Directory refresh failed. Open a student's history to check their current suspension.");
+            }
+        }
+        void refresh();
+        const timer = window.setInterval(refresh, 60000);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            current = false;
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+        };
+    }, [activeTab, discipline]);
 
     const handlePlacementUpdate = async (studentId: string, isPlaced: boolean, tier: string | null) => {
         const finalTier = isPlaced ? tier : null;
@@ -172,6 +202,9 @@ export default function TPODashboard() {
     const pendingRecruiters = recruiters.filter(r => !hasRecruiterApproval(r));
     const verifiedRecruiters = recruiters.filter(hasRecruiterApproval);
     const rosterJob = activeTab === "jobs" ? jobs.find(job => job.id === rosterJobId) : undefined;
+    const search = studentSearch.trim().toLowerCase();
+    const directory = students?.filter(s => (!suspendedOnly || s.is_blacklisted) &&
+        [s.usn, s.full_name].some(value => value?.toLowerCase().includes(search)));
 
     return (
         <div className="min-h-screen bg-gray-50 p-6 md:p-10">
@@ -256,6 +289,16 @@ export default function TPODashboard() {
                             <h2 className="font-bold text-gray-900">Academic verification</h2>
                             <p className="text-sm text-gray-600">Match the USN, branch, CGPA and active backlogs to the official college record before verifying.</p>
                             <p role="status" className="mt-1 text-sm font-medium text-indigo-700">{reviewNotice}</p>
+                            <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-slate-800">
+                                <input type="search" aria-label="Search students" placeholder="Search by name or USN"
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-2 sm:max-w-xs"
+                                    value={studentSearch} onChange={e => setStudentSearch(e.target.value)} />
+                                <label className="flex items-center gap-2">
+                                    <input type="checkbox" checked={suspendedOnly} onChange={e => setSuspendedOnly(e.target.checked)} />
+                                    Suspended only ({students?.filter(s => s.is_blacklisted).length ?? 0})
+                                </label>
+                            </div>
+                            {directory?.length === 0 && <p className="mt-3 text-sm text-slate-600">No students match this view.</p>}
                         </div>
                         <div className="overflow-x-auto">
                             <table className="min-w-full divide-y divide-gray-200">
@@ -269,7 +312,7 @@ export default function TPODashboard() {
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white divide-y divide-gray-200">
-                                    {students?.map(student => (
+                                    {directory?.map(student => (
                                         <tr key={student.id}>
                                             <td className="px-6 py-4">
                                                 <div className="font-bold text-gray-900">{student.full_name}</div>
@@ -304,14 +347,14 @@ export default function TPODashboard() {
                                                         type="checkbox"
                                                         checked={student.is_placed}
                                                         aria-label="Manually mark student as placed"
-                                                        disabled={student.has_pending_offer || student.placement_offers.some(offer => offer.accepted_by_student)}
+                                                        disabled={student.is_blacklisted || student.has_pending_offer || student.placement_offers.some(offer => offer.accepted_by_student)}
                                                         onChange={(e) => handlePlacementUpdate(student.id, e.target.checked, student.current_offer_tier || "Mass")}
                                                         className="h-4 w-4 text-indigo-600 rounded"
                                                     />
                                                     {student.is_placed && (
                                                         <select
                                                             value={student.current_offer_tier || ""}
-                                                            disabled={student.placement_offers.some(offer => offer.accepted_by_student)}
+                                                            disabled={student.is_blacklisted || student.placement_offers.some(offer => offer.accepted_by_student)}
                                                             onChange={(e) => handlePlacementUpdate(student.id, true, e.target.value)}
                                                             className="text-xs font-bold rounded border-gray-300 py-1"
                                                         >
@@ -325,11 +368,13 @@ export default function TPODashboard() {
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4">
-                                                <button
-                                                    onClick={() => handleToggleBlacklist(student.id, student.is_blacklisted)}
-                                                    className={`text-xs font-bold px-3 py-1.5 rounded-md ${student.is_blacklisted ? "bg-red-100 text-red-700 hover:bg-red-200" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
-                                                >
-                                                    {student.is_blacklisted ? "Blacklisted (Unlock)" : "Blacklist"}
+                                                <p className={"text-xs font-semibold " + (student.is_blacklisted ? "text-rose-700" : "text-slate-600")}>
+                                                    {student.is_blacklisted ? "Suspended" : "No suspension"}
+                                                </p>
+                                                <button type="button" onClick={() => setDiscipline(student)}
+                                                    aria-label={`Review suspension for ${student.full_name} ${student.usn}`}
+                                                    className="mt-2 rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700">
+                                                    {student.is_blacklisted ? "Restore or review" : "Suspend or review"}
                                                 </button>
                                             </td>
                                         </tr>
@@ -337,6 +382,7 @@ export default function TPODashboard() {
                                 </tbody>
                             </table>
                         </div>
+                        {discipline && <PlacementDiscipline student={discipline} onStatus={updateSuspension} onClose={() => setDiscipline(null)} />}
                     </div>
                 )}
 

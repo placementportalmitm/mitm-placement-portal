@@ -10,7 +10,8 @@ import { MyApplications } from "@/components/my-applications";
 import { feedbackFields, type DriveFeedback } from "@/lib/drive-feedback";
 import { NotificationCentre } from "@/components/notification-centre";
 import { disableAlerts } from "@/lib/browser-alerts";
-import type { StudentApplication } from "@/lib/application-history";
+import { formatStageTime, type StudentApplication } from "@/lib/application-history";
+import type { Suspension } from "@/lib/placement-suspensions";
 import { supabase } from "@/lib/supabase";
 import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
@@ -110,6 +111,7 @@ export default function StudentDashboard() {
     const [profileLoadError, setProfileLoadError] = useState(false);
     const sessionUser = useRef<string | null>(null);
     const [profile, setProfile] = useState<StudentProfile | null>(null);
+    const [suspension, setSuspension] = useState<Suspension | null>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
     const [offers, setOffers] = useState<Offer[]>([]);
@@ -156,7 +158,7 @@ export default function StudentDashboard() {
     const activityRequest = useRef(0);
     const refreshActivity = useCallback(async (studentId: string) => {
         const request = ++activityRequest.current;
-        const [history, drives, offerResult, placement, reviews] = await Promise.all([
+        const [history, drives, offerResult, placement, reviews, hold] = await Promise.all([
             supabase.from("applications")
                 .select(`id, job_id, status, applied_at, rules_version, accepted_rules, rules_accepted_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, interviewer_name, interview_url,
                     application_events(id, kind, status, recorded_at, interview_at, interview_end_at, interview_round, interview_location, interview_note, interviewer_name)`)
@@ -165,22 +167,40 @@ export default function StudentDashboard() {
             supabase.from("placement_offers")
                 .select(offerFields)
                 .eq("student_id", studentId).order("issued_at", { ascending: false }),
-            supabase.from("students").select("is_placed, has_pending_offer, current_offer_tier").eq("id", studentId).single(),
+            supabase.from("students").select("is_placed, has_pending_offer, current_offer_tier, is_blacklisted").eq("id", studentId).single(),
             supabase.from("post_drive_feedback").select(feedbackFields),
+            supabase.rpc("my_placement_suspension"),
         ]);
-        if (activityRequest.current !== request) return;
+        if (activityRequest.current !== request || sessionUser.current !== studentId) return;
         setApplications(history.error ? null : history.data as StudentApplication[]);
         setFeedback(reviews.error ? null : reviews.data as DriveFeedback[]);
         setDriveLoadError(Boolean(drives.error));
         setJobs(drives.error ? [] : (drives.data ?? []) as Job[]);
         setOfferLoadError(Boolean(offerResult.error));
         setOffers((offerResult.data ?? []) as unknown as Offer[]);
-        const flags = placement.data;
-        if (flags) setProfile(prev => prev?.id === studentId && (
-            prev.is_placed !== flags.is_placed || prev.has_pending_offer !== flags.has_pending_offer ||
-            prev.current_offer_tier !== flags.current_offer_tier
-        ) ? { ...prev, ...flags } : prev);
+        const current: Suspension | null = hold.error ? null : hold.data;
+        setSuspension(current);
+        // The status RPC can close an expired suspension during this same refresh.
+        setProfile(prev => prev?.id === studentId ? {
+            ...prev, ...placement.data,
+            is_blacklisted: hold.error ? placement.data?.is_blacklisted ?? prev.is_blacklisted : Boolean(current),
+        } : prev);
     }, []);
+
+    useEffect(() => {
+        if (!profile?.id || !suspension?.expires_at) return;
+        const id = profile.id;
+        const expiry = Date.parse(suspension.expires_at);
+        // A browser clock running ahead cannot lift a server-side suspension.
+        let timer: number;
+        const check = () => {
+            const delay = expiry - Date.now();
+            if (delay <= 0) void refreshActivity(id);
+            timer = window.setTimeout(check, delay <= 0 ? 30000 : Math.min(delay + 100, 2147483647));
+        };
+        check();
+        return () => window.clearTimeout(timer);
+    }, [suspension?.expires_at, profile?.id, refreshActivity]);
 
     // Release a due offer even between scheduled sweeps. Supabase checks its own clock.
     const overdue = offers.find(o => o.accepted_by_student === null && !o.expired_at && Date.parse(o.expires_at) <= now);
@@ -245,12 +265,16 @@ export default function StudentDashboard() {
             (event, session) => {
                 if (!session) {
                     sessionUser.current = null;
+                    setSuspension(null);
                     setProfile(null);
                     router.replace("/login");
                     return;
                 }
                 if (event === "SIGNED_IN" && sessionUser.current === session.user.id) return;
                 if (sessionUser.current !== session.user.id) {
+                    setSuspension(null);
+                    setProfile(null);
+                    setFetching(true);
                     setIsEditing(false);
                     setTouched({});
                 }
@@ -357,7 +381,7 @@ export default function StudentDashboard() {
         } else if (applyError?.code === "PJD01") {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
             alert("Applications closed");
-        } else if (applyError?.code === "PLO01") {
+        } else if (applyError?.code === "PLO01" || applyError?.code === "PSU01") {
             await fetchStudentData();
             alert(applyError.message);
         } else if (applyError?.code === "PPC01") {
@@ -435,6 +459,14 @@ export default function StudentDashboard() {
                         </div>
                     </div>
 
+                    {profile.is_blacklisted && <section aria-label="Placement suspension" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+                        <h2 className="text-lg font-bold">Placement eligibility suspended</h2>
+                        {suspension && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{suspension.reason}</p>}
+                        <p>New applications and offers are paused. Existing applications, interviews and issued offers remain in place.</p>
+                        <p className="font-semibold">{!suspension ? "Check your notifications or contact the placement office." :
+                            suspension.expires_at ? "Scheduled end · " + formatStageTime(suspension.expires_at) :
+                                "Only the placement office can lift this suspension."}</p>
+                    </section>}
                     {offerLoadError && (
                         <p role="alert" className="text-red-700">Offers could not load. <button className="underline" onClick={fetchStudentData}>Retry</button></p>
                     )}
