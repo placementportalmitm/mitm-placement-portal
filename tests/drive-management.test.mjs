@@ -35,5 +35,5 @@ test("cancellation remains in application history and cannot become a manual mov
     assert.equal(moveAction(app, "applied"), null);
     assert.equal(moveAction({ ...app, status: "applied" }, app.status), null);
     assert.equal(groupByStage([app]).find(g => g.stage === app.status).rows.length, 1);
-    for (const key of ["edit", "close", "reopen", "extend", "cancel"]) assert.ok(noticeTitles[key]);
+    for (const key of ["edit", "close", "reopen", "extend", "cancel", "assign"]) assert.ok(noticeTitles[key]);
 });

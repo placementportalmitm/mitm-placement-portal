@@ -8,8 +8,8 @@ import { TpoAnalytics } from "@/components/tpo-analytics";
 import { academicFields, type StudentDocuments } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { TpoEligibility } from "@/components/tpo-eligibility";
-import { driveState } from "@/lib/drive-management";
-import { useDriveClock } from "@/lib/use-drive-clock";
+import { TpoDrives, readTpoDrives } from "@/components/tpo-drives";
+import type { TpoDrive } from "@/lib/tpo-drives";
 import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 
@@ -39,17 +39,6 @@ interface Student extends Omit<StudentDocuments, "resume_url"> {
     is_blacklisted: boolean;
 }
 
-interface Job {
-    id: string;
-    title: string;
-    ctc_lpa: number;
-    tier: string;
-    is_active: boolean;
-    deadline: string;
-    cancelled_at: string | null;
-    recruiters?: { company_name: string } | null;
-}
-
 const studentColumns = "id,full_name,usn,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
 
 async function readStudentDirectory(): Promise<Student[]> {
@@ -74,10 +63,9 @@ export default function TPODashboard() {
     const [students, setStudents] = useState<Student[] | null>(null);
     const [reviewingId, setReviewingId] = useState<string | null>(null);
     const [reviewNotice, setReviewNotice] = useState("");
-    const [jobs, setJobs] = useState<Job[]>([]);
+    const [jobs, setJobs] = useState<TpoDrive[]>([]);
     const [jobsError, setJobsError] = useState(false);
     const [rosterJobId, setRosterJobId] = useState<string | null>(null);
-    const [now] = useDriveClock(jobs);
 
     useEffect(() => {
         let latestRequest = 0;
@@ -92,14 +80,14 @@ export default function TPODashboard() {
                 const [recruiterRes, studentRes, jobRes] = await Promise.all([
                     supabase.from("recruiters").select("*").order("created_at", { ascending: false }),
                     readStudentDirectory().catch(() => null),
-                    supabase.from("jobs").select("id, title, ctc_lpa, tier, is_active, deadline, cancelled_at, recruiters(company_name)").order("created_at", { ascending: false })
+                    readTpoDrives().catch(() => null),
                 ]);
                 if (request !== latestRequest) return;
                 setRecruiters(recruiterRes.data ?? []);
                 setStudents(studentRes);
                 setReviewNotice(studentRes ? "" : "Could not load the student directory. Reload the page to try again.");
-                setJobs((jobRes.data ?? []) as unknown as Job[]);
-                setJobsError(Boolean(jobRes.error));
+                setJobs(jobRes ?? []);
+                setJobsError(!jobRes);
                 setFetching(false);
             } catch {
                 if (request === latestRequest) router.replace("/login");
@@ -357,28 +345,9 @@ export default function TPODashboard() {
                     <TpoEligibility key={rosterJob.id} jobId={rosterJob.id} onBack={() => setRosterJobId(null)} />
                 )}
                 {activeTab === "jobs" && !rosterJob && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {jobsError && <p role="alert">Could not load campus drives. Reload the page to try again.</p>}
-                        {!jobsError && jobs.length === 0 && <p>No campus drives have been posted.</p>}
-                        {jobs.map(job => {
-                            const open = driveState(job, now) === "Open";
-                            return (
-                            <div key={job.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
-                                <div>
-                                    <div className="flex justify-between items-start mb-2">
-                                        <h3 className="font-bold text-gray-900">{job.title}</h3>
-                                        <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${open ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
-                                            {driveState(job, now)}
-                                        </span>
-                                    </div>
-                                    <p className="text-sm font-semibold text-indigo-600">{job.recruiters?.company_name}</p>
-                                    <p className="text-sm text-gray-600 font-medium mt-3">💰 {job.ctc_lpa} LPA ({job.tier})</p>
-                                </div>
-                                <button onClick={() => setRosterJobId(job.id)} className="mt-5 w-full rounded-lg bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">View eligible students</button>
-                            </div>
-                            );
-                        })}
-                    </div>
+                    <TpoDrives jobs={jobs} failed={jobsError} showRoster={setRosterJobId}
+                        branches={Array.from(new Set((students ?? []).map(s => s.branch?.trim() || s.department?.trim()).filter(Boolean))).sort()}
+                        update={rows => { setJobs(rows ?? []); setJobsError(!rows); }} />
                 )}
             </div>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { noticeTitles, type DriveAction } from "@/lib/drive-management";
+import { noticeTitles } from "@/lib/drive-management";
 import { supabase } from "@/lib/supabase";
 import { disableAlerts, enableAlerts, hasAlerts, supportsAlerts } from "@/lib/browser-alerts";
 import { eventTitle, formatInterviewTime, formatStageTime } from "@/lib/application-history";
@@ -25,7 +25,7 @@ type Notice = {
 
 function titleFor(item: Notice) {
     switch (item.kind) {
-        case "drive_update": return noticeTitles[item.event_kind as DriveAction] ?? "Campus drive updated";
+        case "drive_update": return noticeTitles[item.event_kind as keyof typeof noticeTitles] ?? "Campus drive updated";
         case "drive": return "New eligible drive";
         case "deadline": return "Eligible drive · Applications closing soon";
         case "shortlist": return "You’ve been shortlisted";

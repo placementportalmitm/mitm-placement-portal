@@ -41,7 +41,8 @@ export function actionsFor(state: ReturnType<typeof driveState>): DriveAction[] 
     return state === "Open" ? ["edit", "extend", "close", "cancel"] : ["edit", "reopen", "cancel"];
 }
 
-export const noticeTitles: Record<DriveAction, string> = {
+export const noticeTitles: Record<DriveAction | "assign", string> = {
+    assign: "Drive recruiter changed",
     edit: "Campus drive updated",
     extend: "Application deadline extended",
     close: "Applications closed early",
