@@ -1,0 +1,228 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { skillCoverage, skillKey } from "@/lib/skill-matching";
+import { dailyMinutes, dayRange, durations, learningResource, type Budget, type SkillState, type StudyPlan } from "@/lib/skill-plan";
+import type { StudentDrive } from "./drive-details";
+
+type Props = { job: StudentDrive; studentId: string; close: () => void };
+const secondary = "rounded-lg border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+const input = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm font-normal text-slate-900";
+
+function Resource({ skill }: { skill: string }) {
+    const link = learningResource(skillKey(skill));
+    return <a className="font-medium text-indigo-700 hover:underline" href={link.url} target="_blank" rel="noopener noreferrer">
+        {link.name} <span aria-hidden="true">↗</span><span className="sr-only"> (opens in a new tab)</span>
+    </a>;
+}
+
+function Comparison({ coverage }: { coverage: ReturnType<typeof skillCoverage> }) {
+    const { matched, missing, profile, total } = coverage;
+    if (!total) return <p>This drive has no published skill requirements. Check the job description for details.</p>;
+    if (!profile.length) return <p>Go to <strong>Edit Profile → Technical Skills</strong> and save your skills to compare them with this role.</p>;
+    return <section aria-label="Skill comparison" className="space-y-4">
+        <div className="rounded-xl bg-indigo-50 p-4">
+            <div className="flex items-baseline justify-between gap-2 text-indigo-950">
+                <h3 className="font-semibold">Required skills in your profile</h3>
+                <span className="shrink-0 text-xl font-bold">{matched.length} of {total}</span>
+            </div>
+            <div className="my-2 h-2 overflow-hidden rounded-full bg-indigo-100">
+                <div className="h-full bg-indigo-600" style={{ width: matched.length * 100 / total + "%" }} />
+            </div>
+            <p className="text-xs leading-5 text-indigo-900">Based on the skills you listed. This does not affect eligibility or recruiter rankings.</p>
+        </div>
+        {!!matched.length && <div>
+            <h3 className="font-semibold text-slate-900">Matched skills</h3>
+            <ul className="mt-2 flex flex-wrap gap-2">{matched.map(skill => <li key={skill} className="rounded-md bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">
+                <span aria-hidden="true">✓ </span>{skill}
+            </li>)}</ul>
+        </div>}
+        {missing.length ? <div>
+            <h3 className="font-semibold text-slate-900">Missing from your profile</h3>
+            <p className="mt-1 text-xs text-slate-600">Already know one of these? Add it in Edit Profile and run the comparison again.</p>
+            <ul className="mt-2 divide-y divide-slate-100">
+                {missing.map(skill => <li key={skill} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="rounded-md bg-amber-50 px-2.5 py-1 font-medium text-amber-950">{skill}</span>
+                    <Resource skill={skill} />
+                </li>)}
+            </ul>
+        </div> : <p className="text-emerald-800">All required skills are listed. Build a plan to practise applying them to this role.</p>}
+    </section>;
+}
+
+function Checklist({ plan, completed, busy, toggle }: {
+    plan: StudyPlan; completed: number[]; busy: boolean; toggle: (index: number, done: boolean) => void;
+}) {
+    return <section className="space-y-4" aria-label="Saved preparation plan">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-lg font-bold text-slate-950">Your {plan.days}-day plan</h3>
+            <span className="text-xs font-semibold text-slate-600">{plan.minutes} min/day · {completed.length} of {plan.steps.length} complete</span>
+        </div>
+        <p className="leading-6">{plan.summary}</p>
+        <ol className="space-y-3">
+            {plan.steps.map((step, i) => <li key={i} className={"space-y-2 rounded-xl border p-4 " +
+                (completed.includes(i) ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200")}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-indigo-700">
+                    <span>{dayRange(plan.days, plan.steps.length, i)} · {step.skill}</span>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                        <input className="size-4 accent-emerald-600" type="checkbox" checked={completed.includes(i)} disabled={busy}
+                            aria-label={"Complete step " + (i + 1)} onChange={e => toggle(i, e.target.checked)} />
+                        Done
+                    </label>
+                </div>
+                <h4 className="font-bold text-slate-950">{step.topic}</h4>
+                <p className="leading-6">{step.task}</p>
+                <p className="rounded-lg bg-slate-50 p-3 text-slate-800"><strong className="block">Check your work</strong>{step.checkpoint}</p>
+                <Resource skill={step.skill} />
+            </li>)}
+        </ol>
+        {completed.length === plan.steps.length && <p role="status" className="font-semibold text-emerald-800">
+            Plan complete. Add any skills you can now demonstrate to your profile.
+        </p>}
+    </section>;
+}
+
+async function generate(studentId: string, job: string, state: SkillState, budget: Budget, signal: AbortSignal) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session || session.user.id !== studentId) throw new Error("Sign in again to prepare a plan.");
+    const response = await fetch("/api/skill-plan", {
+        method: "POST", headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+        body: JSON.stringify({ job, revision: state.revision, id: state.id, ...budget }),
+        cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
+    }).catch(() => null);
+    const result = await response?.json().catch(() => null);
+    if (!response?.ok || !result?.state) throw new Error(result?.error || "Could not reach Gemini. Try again.");
+    return result.state as SkillState;
+}
+
+export function SkillGap({ job, studentId, close }: Props) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const pending = useRef<AbortController | null>(null);
+    const [state, setState] = useState<SkillState | null>(null);
+    const [budget, setBudget] = useState<Budget>({ days: 14, minutes: 30 });
+    const [busy, setBusy] = useState("");
+    const [error, setError] = useState("");
+    const [reload, setReload] = useState(0);
+    const [editing, setEditing] = useState(false);
+    const coverage = state && skillCoverage(state.required, state.listed);
+
+    useEffect(() => {
+        const modal = dialog.current!;
+        modal.showModal();
+        return () => {
+            pending.current?.abort();
+            modal.close();
+        };
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        async function read() {
+            const { data, error } = await supabase.rpc("student_skill_plan", { p_action: "read", p_job: job.id });
+            if (!active) return;
+            if (error || !data) {
+                setError("Could not load this comparison. Check that the drive is still available.");
+                return;
+            }
+            setState(data);
+            if (data.plan) setBudget({ days: data.plan.days, minutes: data.plan.minutes });
+        }
+        void read();
+        return () => { active = false; };
+    }, [job.id, reload]);
+
+    async function run(action: "generate" | "check" | "delete", step?: number, done?: boolean) {
+        if (!state || busy || pending.current) return;
+        if (action === "delete" && !window.confirm("Delete your saved preparation plan and progress for this drive?")) return;
+        const controller = new AbortController();
+        pending.current = controller;
+        setBusy(action === "generate" ? "Building your plan with Gemini…" : "Saving…");
+        setError("");
+        try {
+            if (action === "generate") {
+                setState(await generate(studentId, job.id, state, budget, controller.signal));
+            } else {
+                if (action === "check" && step !== undefined) {
+                    const completed = done ? [...state.completed, step] : state.completed.filter(i => i !== step);
+                    setState({ ...state, completed });
+                }
+                const { data, error } = await supabase.rpc("student_skill_plan", {
+                    p_job: job.id, p_action: action, p_revision: state.revision, p_id: state.id, p_step: step, p_complete: done,
+                });
+                if (error || !data) throw new Error(error?.code === "PT409" ? "Your plan or skills changed. Reload the comparison." : "Could not save your changes.");
+                setState(data);
+            }
+            if (action !== "check") {
+                setEditing(false);
+                dialog.current?.scrollTo(0, 0);
+            }
+        } catch (e) {
+            if (action === "check") setState(state);
+            setError(e instanceof Error ? e.message : "Could not update your plan. Try again.");
+            dialog.current?.scrollTo(0, 0);
+        } finally {
+            pending.current = null;
+            setBusy("");
+        }
+    }
+
+    return <dialog ref={dialog} aria-labelledby="gap-title" onCancel={e => { e.preventDefault(); close(); }}
+        className="m-auto max-h-[92dvh] w-[94vw] max-w-2xl rounded-2xl bg-white text-left text-sm text-slate-700 shadow-xl backdrop:bg-slate-950/50 [overflow-wrap:anywhere]">
+        <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white p-5 sm:px-7">
+            <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">Private preparation</p>
+                <h2 id="gap-title" className="mt-1 text-xl font-bold text-slate-950">Skill gap analysis</h2>
+                <p className="mt-1 text-slate-600">{[job.company_name, state?.title ?? job.title].filter(Boolean).join(" · ")}</p>
+            </div>
+            <button className={secondary} onClick={close}>Close</button>
+        </header>
+        <div className="space-y-5 p-5 sm:p-7">
+            {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}{" "}
+                <button className="font-bold underline" onClick={() => {
+                    setError(""); setState(null); setEditing(false); setReload(reload + 1);
+                }}>Reload comparison</button>
+            </div>}
+            {!state && !error && <p role="status">Comparing your saved skills…</p>}
+            {busy === "Saving…" && <p role="status" className="sr-only">Saving…</p>}
+            {state && coverage && <>
+                {state.plan ? <details className="rounded-xl bg-indigo-50 p-4">
+                    <summary className="cursor-pointer font-semibold text-indigo-900">
+                        Skill comparison · {coverage.matched.length} of {coverage.total} listed
+                    </summary>
+                    <Comparison coverage={coverage} />
+                </details> : <Comparison coverage={coverage} />}
+                {state.plan && !editing && <>
+                    <Checklist plan={state.plan} completed={state.completed} busy={!!busy} toggle={(i, done) => void run("check", i, done)} />
+                    <div className="flex flex-wrap justify-between gap-3">
+                        <button className={secondary} disabled={!!busy} onClick={() => { setEditing(true); dialog.current?.scrollTo(0, 0); }}>Change plan</button>
+                        <button className="font-semibold text-rose-700" disabled={!!busy} onClick={() => void run("delete")}>Delete plan</button>
+                    </div>
+                </>}
+                {(!state.plan || editing) && !!coverage.total && !!coverage.profile.length && <section className="space-y-3 border-t border-slate-200 pt-4">
+                    <h3 className="text-base font-bold text-slate-950">Personalized preparation plan</h3>
+                    <div className="grid grid-cols-2 gap-3">
+                        <label className="font-medium">Study period
+                            <select className={input} disabled={!!busy} value={budget.days} onChange={e => setBudget({ ...budget, days: Number(e.target.value) })}>
+                                {durations.map(n => <option key={n} value={n}>{n} days</option>)}
+                            </select>
+                        </label>
+                        <label className="font-medium">Time per day
+                            <select className={input} disabled={!!busy} value={budget.minutes} onChange={e => setBudget({ ...budget, minutes: Number(e.target.value) })}>
+                                {dailyMinutes.map(n => <option key={n} value={n}>{n} minutes</option>)}
+                            </select>
+                        </label>
+                    </div>
+                    <p className="text-xs leading-5 text-slate-600">Gemini uses your listed skills, job requirements and study time to suggest exercises. Check its advice against the learning resources. Your saved plan is private to you.</p>
+                    {coverage.missing.length > 6 && <p>Gemini will prioritize six skills for this plan.</p>}
+                    {editing && <p className="font-medium text-amber-900">A new plan replaces your current plan and resets its checklist.</p>}
+                    <button disabled={!!busy} className="w-full rounded-lg bg-indigo-600 p-3 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                        onClick={() => void run("generate")}>
+                        {busy || (editing ? "Replace plan" : "Generate plan with Gemini")}
+                    </button>
+                    {editing && <button disabled={!!busy} className={secondary} onClick={() => setEditing(false)}>Keep current plan</button>}
+                </section>}
+            </>}
+        </div>
+    </dialog>;
+}

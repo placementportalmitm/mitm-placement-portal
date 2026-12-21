@@ -1,6 +1,7 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
+import { SkillGap } from "./skill-gap";
 import { stageNames } from "@/lib/application-history";
 import { applicationBlockReason, type StudentAcademics } from "@/lib/drive-eligibility";
 import { acceptsApplications, filterDrives, initialDriveFilters, packageError, type DriveFilters } from "@/lib/drive-search";
@@ -50,6 +51,8 @@ function statusColor(status: string | null) {
 
 export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onApply }: Props) {
     const bookmarks = useDriveBookmarks(profile.id);
+    const [studyJob, setStudyJob] = useState<string | null>(null);
+    const studying = jobs.find(job => job.id === studyJob);
     const locationsId = useId();
     const rangeId = useId();
     const change = (patch: Partial<DriveFilters>) => onChange({ ...filters, ...patch });
@@ -70,6 +73,7 @@ export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onAp
 
     return (
         <section aria-labelledby="drives-title" id="campus-drives" className="scroll-mt-5 space-y-4">
+            {studying && <SkillGap key={studying.id} job={studying} studentId={profile.id} close={() => setStudyJob(null)} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="drives-title" className="text-xl font-bold text-gray-900">Campus Drives</h2>
                 <div role="group" aria-label="Drive list" className="flex rounded-xl border border-slate-200 bg-white p-1">
@@ -157,6 +161,10 @@ export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onAp
                                     <BookmarkIcon filled={saved} /> {busy ? "Updating…" : saved ? "Saved" : "Save"}
                                 </button>
                             } />
+                            <button type="button" onClick={() => setStudyJob(job.id)}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
+                                Skill gap analysis <span aria-hidden="true">→</span>
+                            </button>
                             {!status && !closed && blockReason && <p className="text-sm text-gray-600">{blockReason}</p>}
                             {status || closed || blockReason ? (
                                 <button type="button" disabled className={button + "border " + statusColor(status)}>

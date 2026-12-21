@@ -4,7 +4,7 @@ const aliases = new Map([
     ["postgres", "postgresql"], ["tailwind", "tailwind css"], ["tailwindcss", "tailwind css"],
 ]);
 
-function skillKey(name: string) {
+export function skillKey(name: string) {
     const key = name.trim().toLowerCase().replace(/\s+/g, " ");
     return aliases.get(key) ?? key;
 }
@@ -27,4 +27,12 @@ export function compareSkills(required: string[], listed: string) {
         else missing.push(skill);
     }
     return { matched, missing };
+}
+
+// Keep the student's checklist consistent with recruiter matching. Count aliases only once.
+export function skillCoverage(required: string[], listed: string) {
+    const skills = parseSkills(required.join(","));
+    const profile = parseSkills(listed);
+    const { matched, missing } = compareSkills(skills, listed);
+    return { matched, missing, profile, total: skills.length };
 }
