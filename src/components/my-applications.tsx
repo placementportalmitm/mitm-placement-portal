@@ -8,6 +8,7 @@ import { activeInterviews, eventTitle, finalStages, formatInterviewTime, formatS
 import type { StudentDrive } from "./drive-details";
 import { feedbackResults, type DriveFeedback } from "@/lib/drive-feedback";
 import { FeedbackEditor, StudentFeedback } from "./drive-feedback";
+import { MockInterview } from "./mock-interview";
 
 type Props = {
     studentId: string;
@@ -19,6 +20,7 @@ type Props = {
 
 export function MyApplications({ studentId, applications, jobs, feedback, refresh }: Props) {
     const [live, setLive] = useState(false);
+    const [practice, setPractice] = useState<{ application: string; title: string } | null>(null);
     // Keep a draft mounted if a background history refresh fails during editing.
     const [editing, setEditing] = useState<{ jobId: string; title: string; review?: DriveFeedback } | null>(null);
     const [receipt, setReceipt] = useState<{ jobId: string; message: string } | null>(null);
@@ -64,6 +66,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
     const interviews = activeInterviews(applications ?? [], now);
     return (
         <section id="my-applications" aria-labelledby="history-title" className="scroll-mt-6 space-y-4">
+            {practice && <MockInterview {...practice} studentId={studentId} close={() => setPractice(null)} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="history-title" className="text-xl font-bold text-gray-900">My Applications</h2>
                 <div className="flex items-center gap-3 text-xs">
@@ -115,6 +118,11 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                             {finalStages.has(app.status) && "Final result · "}{stageNames[app.status] ?? app.status}
                                         </span>
                                     </div>
+                                    <button type="button" className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 font-semibold text-indigo-800 hover:bg-indigo-100"
+                                        onClick={() => setPractice({ application: app.id,
+                                            title: [job?.company_name, job?.title].filter(Boolean).join(" · ") || "Campus drive" })}>
+                                        Mock interview
+                                    </button>
                                     {job?.cancelled_at && <p className="rounded-lg bg-rose-50 p-3 text-rose-900">
                                         Drive cancelled · {job.cancellation_reason}
                                     </p>}

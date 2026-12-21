@@ -1,0 +1,249 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { formatStageTime } from "@/lib/application-history";
+import { answerLimit, percentage, progress, type Attempt, type InterviewRequest, type Review, type Session, type Track } from "@/lib/mock-interview";
+
+type Props = { application: string; title: string; studentId: string; close: () => void };
+const primary = "rounded-lg bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50";
+const secondary = "rounded-lg border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+const tracks = {
+    technical: { name: "Technical", focus: "Skills, reasoning and trade-offs" },
+    hr: { name: "HR", focus: "Motivation, teamwork and communication" },
+};
+
+async function generate(studentId: string, input: InterviewRequest) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session || session.user.id !== studentId) throw new Error("Sign in again to continue.");
+    const response = await fetch("/api/mock-interview", {
+        method: "POST", headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+        body: JSON.stringify(input), cache: "no-store", signal: AbortSignal.timeout(55000),
+    }).catch(() => null);
+    const result = await response?.json().catch(() => null);
+    if (!response?.ok || !result) throw new Error(result?.error || "Could not reach the coach. Please retry.");
+    return result;
+}
+
+async function journal(application: string, track: Track, action: "history" | "save" | "delete", id?: string, reviews?: Review[]) {
+    const { data, error } = await supabase.rpc("mock_interview", {
+        p_application: application, p_track: track, p_action: action, p_attempt: id, p_reviews: reviews,
+    });
+    if (error || !Array.isArray(data)) throw new Error("Could not " + (action === "history" ? "load" : action) + " practice history. Please retry.");
+    return data as Attempt[];
+}
+
+function History({ attempts, open, disabled }: { attempts: Attempt[]; open: (attempt: Attempt) => void; disabled: boolean }) {
+    const stats = progress(attempts);
+    return <section aria-label="Practice progress" className="space-y-3 border-t border-slate-200 pt-5">
+        <h3 className="font-bold text-slate-900">Your progress</h3>
+        {!stats.count ? <p className="text-slate-600">Finish your first round to see your scores here.</p> : <>
+            <dl className="grid grid-cols-3 gap-2">
+                {Object.entries({ Sessions: stats.count, Latest: stats.latest + "%", Best: stats.best + "%" }).map(([label, number]) =>
+                    <div key={label} className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-xs font-medium text-slate-600">{label}</dt>
+                        <dd className="mt-1 text-xl font-bold text-slate-950">{number}</dd>
+                    </div>)}
+            </dl>
+            {stats.change !== null && <p className="text-sm font-medium text-indigo-800">
+                {stats.change === 0 ? "Same score as last time" :
+                    (stats.change > 0 ? "+" : "−") + Math.abs(stats.change) + " percentage points since the previous round"}
+            </p>}
+            <ul className="divide-y divide-slate-100">
+                {attempts.map(attempt => {
+                    const score = percentage(attempt.reviews);
+                    return <li key={attempt.id}>
+                        <button disabled={disabled} className="flex w-full items-center gap-3 py-3 text-left text-xs hover:text-indigo-700 sm:text-sm" onClick={() => open(attempt)}>
+                            <time className="w-40" dateTime={attempt.completedAt}>{formatStageTime(attempt.completedAt)}</time>
+                            <span className="h-2 flex-1 rounded-full bg-slate-100"><span className="block h-full rounded-full bg-indigo-500" style={{ width: score + "%" }} /></span>
+                            <strong className="shrink-0 whitespace-nowrap">{score}%</strong><span className="shrink-0 whitespace-nowrap font-semibold text-indigo-700">Review →</span>
+                        </button>
+                    </li>;
+                })}
+            </ul>
+        </>}
+    </section>;
+}
+
+function Feedback({ reviews, answers }: { reviews: Review[]; answers: string[] }) {
+    return <section className="space-y-4" aria-label="Interview feedback">
+        <div className="flex items-center gap-4 rounded-xl bg-indigo-50 p-4 text-indigo-950">
+            <strong className="shrink-0 whitespace-nowrap text-3xl">{percentage(reviews)}%</strong>
+            <div><h3 className="font-bold">Practice feedback</h3>
+                <p className="text-xs">Each question counts equally. Gemini can make mistakes.</p>
+            </div>
+        </div>
+        {reviews.map((review, i) => <article key={i} className="space-y-3 rounded-xl border border-slate-200 p-4 leading-relaxed">
+            <div className="flex items-start justify-between gap-3">
+                <h4 className="font-semibold text-slate-950">{i + 1}. {review.question}</h4>
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-2 font-bold">{review.score}/10</span>
+            </div>
+            {answers[i] && <details><summary className="cursor-pointer font-semibold text-indigo-700">Your answer</summary>
+                <p className="mt-1 whitespace-pre-wrap">{answers[i]}</p></details>}
+            <p><strong className="block text-emerald-800">What worked</strong>{review.strength}</p>
+            <p><strong className="block text-amber-900">What to improve</strong>{review.improve}</p>
+            <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3"><strong className="block">Example approach</strong>{review.example}</p>
+        </article>)}
+    </section>;
+}
+
+export function MockInterview({ application, title, studentId, close }: Props) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [track, setTrack] = useState<Track>("technical");
+    const [history, setHistory] = useState<Attempt[] | null>(null);
+    const [retry, setRetry] = useState(0);
+    const [busy, setBusy] = useState("");
+    const [error, setError] = useState("");
+    const [session, setSession] = useState<Session | null>(null);
+    const [index, setIndex] = useState(0);
+    const [answers, setAnswers] = useState<string[]>(["", "", ""]);
+    const [result, setResult] = useState<{ id: string; reviews: Review[] } | null>(null);
+    const saved = result && history?.some(attempt => attempt.id === result.id);
+
+    useEffect(() => {
+        const modal = dialog.current!;
+        modal.showModal();
+        return () => modal.close();
+    }, []);
+    useEffect(() => {
+        let active = true;
+        journal(application, track, "history").then(rows => {
+            if (active) setHistory(rows);
+        }).catch(e => { if (active) setError(e.message); });
+        return () => { active = false; };
+    }, [application, track, retry]);
+
+    function reset() {
+        setSession(null);
+        setResult(null);
+        setAnswers(["", "", ""]);
+        setIndex(0);
+        setError("");
+        dialog.current?.scrollTo(0, 0);
+    }
+
+    function leave(exit: boolean) {
+        if (busy) return;
+        if (session && !saved && !window.confirm(result ? "Discard unsaved feedback?" : "End this round and discard your answers?")) return;
+        if (exit) close();
+        else reset();
+    }
+
+    async function run(label: string, work: () => Promise<void>) {
+        if (busy) return;
+        setBusy(label);
+        setError("");
+        try {
+            await work();
+        } catch (e) {
+            setError(e instanceof Error ? e.message : "Please try again.");
+        } finally {
+            setBusy("");
+            dialog.current?.scrollTo(0, 0);
+        }
+    }
+
+    function start() {
+        void run("Preparing your questions…", async () => {
+            const data = await generate(studentId, { application, track, action: "start" });
+            reset();
+            setSession(data.session);
+        });
+    }
+
+    function submit() {
+        if (!session || !answers[index].trim()) return;
+        if (index < 2) {
+            setIndex(index + 1);
+            setError("");
+            return;
+        }
+        void run("Reviewing your answers…", async () => {
+            const { reviews } = await generate(studentId, { application, track, action: "review", session, answers });
+            // Preserve the review if storage fails. Retry saving without calling Gemini a second time.
+            setResult({ id: session.id, reviews });
+            setHistory(await journal(application, track, "save", session.id, reviews));
+        });
+    }
+
+    return <dialog ref={dialog} aria-labelledby="practice-title" onCancel={e => { e.preventDefault(); leave(true); }}
+        className="m-auto max-h-[92dvh] w-[94vw] max-w-2xl rounded-2xl bg-white text-left text-sm text-slate-700 shadow-xl backdrop:bg-slate-950/50 [overflow-wrap:anywhere]">
+        <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white p-5 sm:px-7">
+            <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">Gemini · Private practice</p>
+                <h2 id="practice-title" className="mt-1 text-xl font-bold text-slate-950">
+                    {session || result ? tracks[track].name + " interview" : "Mock interview"}
+                </h2>
+                <p className="mt-1 text-slate-600">{title}</p>
+            </div>
+            <button className={secondary} disabled={!!busy} onClick={() => leave(true)}>Close</button>
+        </header>
+        <div className="space-y-5 p-5 sm:p-7">
+            {busy && <p role="status" className="rounded-lg bg-indigo-50 p-3 font-medium text-indigo-900">{busy}</p>}
+            {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900"><span>{error}</span>{" "}
+                {session && !result && "Your answers are still here."}
+                {!history && <button className="font-bold underline" onClick={() => { setError(""); setRetry(retry + 1); }}>Retry</button>}
+            </p>}
+            {result ? <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button className={secondary} disabled={!!busy} onClick={() => leave(false)}>Back to progress</button>
+                    {saved ? <button className={primary} disabled={!!busy} onClick={start}>Practise again</button>
+                        : <button className={primary} disabled={!!busy} onClick={() => void run("Saving feedback…", async () => {
+                            setHistory(await journal(application, track, "save", result.id, result.reviews));
+                        })}>Retry saving</button>}
+                </div>
+                <Feedback reviews={result.reviews} answers={answers} />
+                {saved && <button className="font-semibold text-rose-700" disabled={!!busy} onClick={() => {
+                    if (window.confirm("Delete this practice result from your history?")) void run("Deleting result…", async () => {
+                        setHistory(await journal(application, track, "delete", result.id));
+                        reset();
+                    });
+                }}>Delete result</button>}
+            </> : session ? <form className="space-y-4" onSubmit={e => { e.preventDefault(); submit(); }}>
+                <p aria-live="polite" className="font-semibold text-indigo-700">Question {index + 1} of 3</p>
+                <div className="flex gap-2" aria-hidden="true">
+                    {[0, 1, 2].map(n => <div key={n} className={"h-1.5 flex-1 rounded-full " + (n <= index ? "bg-indigo-600" : "bg-slate-100")} />)}
+                </div>
+                <h3 aria-live="polite" id="practice-question" className="text-lg font-semibold leading-relaxed text-slate-950">{session.questions[index]}</h3>
+                <label className="block font-medium" htmlFor="practice-answer">Your answer</label>
+                <textarea className="w-full rounded-xl border border-slate-300 p-3 text-base focus:outline-indigo-600" rows={6}
+                    disabled={!!busy} aria-describedby="practice-question" id="practice-answer" maxLength={answerLimit}
+                    placeholder="Explain your thinking with a specific example…" value={answers[index]}
+                    onChange={e => setAnswers(answers.map((old, i) => i === index ? e.target.value : old))} />
+                <p className="text-right text-xs text-slate-600">{answers[index].length} / {answerLimit}</p>
+                <div className="flex flex-wrap justify-between gap-2">
+                    <button type="button" className={secondary} disabled={!!busy}
+                        onClick={() => { if (!index) leave(false); else { setIndex(index - 1); setError(""); } }}>
+                        {index === 0 ? "End round" : "Previous"}
+                    </button>
+                    <button type="submit" className={primary} disabled={!!busy || !answers[index].trim()}>
+                        {index === 2 ? "Get feedback" : "Next question"}
+                    </button>
+                </div>
+            </form> : <>
+                <fieldset disabled={!!busy}>
+                    <legend className="mb-3 font-bold text-slate-900">Choose your round</legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        {(["technical", "hr"] as const).map(mode => <button key={mode} aria-pressed={mode === track}
+                            aria-label={tracks[mode].name} onClick={() => {
+                                if (mode === track) return;
+                                setHistory(null);
+                                setTrack(mode);
+                                setError("");
+                            }} className={"rounded-xl border p-4 text-left " + (mode === track
+                                ? "border-indigo-600 bg-indigo-50 text-indigo-950 ring-1 ring-indigo-600" : "border-slate-200 hover:border-indigo-400")}>
+                            <strong className="mb-1 block text-base">{tracks[mode].name}</strong>{tracks[mode].focus}
+                        </button>)}
+                    </div>
+                </fieldset>
+                <div className="space-y-2">
+                    <p>Answer three questions about this role. Get a score, specific feedback and an example for each answer.</p>
+                <p className="text-xs leading-5 text-slate-600">Gemini receives the role details and your answers. Leave out names, contact details and confidential information. Recruvia keeps your latest 30 reviews for each interview type on this application. Your answers disappear when you leave the review. HR and TPOs cannot see your results.</p>
+                </div>
+                <button className={primary + " w-full"} disabled={!!busy || !history} onClick={start}>Start interview</button>
+                {history ? <History attempts={history} open={setResult} disabled={!!busy} />
+                    : !error && <p role="status">Loading your progress…</p>}
+            </>}
+        </div>
+    </dialog>;
+}
