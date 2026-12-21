@@ -20,6 +20,7 @@ import type { StudentDrive as Job } from "@/components/drive-details";
 import { ProfessionalFields, ProfessionalSummary } from "@/components/professional-profile";
 import { professionalFromForm, type ProfessionalProfile } from "@/lib/professional-profile";
 import { ResumeGenerator } from "@/components/resume-generator";
+import { CareerGuidance } from "@/components/career-guidance";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
@@ -521,6 +522,8 @@ export default function StudentDashboard() {
                             </div>
                         </div>
                     </div>
+
+                    <CareerGuidance key={"career-" + profile.id} studentId={profile.id} editProfile={() => setIsEditing(true)} />
 
                     <ProfessionalSummary value={profile.professional} onEdit={() => {
                         setIsEditing(true);

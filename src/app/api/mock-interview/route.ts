@@ -1,3 +1,4 @@
+import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
 import { candidateData } from "@/lib/gemini-job-description";
@@ -67,9 +68,16 @@ export async function POST(request: Request) {
             return reply({ error: "This drive does not have enough role information for practice." }, 422);
         }
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
+        const prompt = await withGuidance(interviewPrompt(job, input), db, key, {
+            track: input.track,
+            terms: [
+                ...(input.track === "hr" ? ["teamwork motivation communication priorities"] : []),
+                job.title, ...(job.skills ?? []), (job.description ?? "").slice(0, 400),
+            ],
+        }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(interviewPrompt(job, input)), cache: "no-store",
+            body: JSON.stringify(prompt), cache: "no-store",
             signal,
         });
         // Retry one transient upstream failure inside the same time budget. Leave quotas alone.

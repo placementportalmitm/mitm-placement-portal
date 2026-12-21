@@ -1,3 +1,4 @@
+import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
 import { candidateData } from "@/lib/gemini-job-description";
@@ -71,9 +72,12 @@ export async function POST(request: Request) {
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
+        const prompt = await withGuidance(studyPrompt(state, coverage, input), db, key, {
+            track: "technical", terms: [...coverage.missing, state.title, ...state.required],
+        }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(studyPrompt(state, coverage, input)), cache: "no-store", signal,
+            body: JSON.stringify(prompt), cache: "no-store", signal,
         });
         let response = await send();
         if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {

@@ -1,3 +1,4 @@
+import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
 import { candidateData, draftLimiter } from "@/lib/gemini-job-description";
@@ -82,8 +83,10 @@ export async function POST(request: Request) {
         const body = resumeBody(content);
         const checks = resumeChecks(content);
         const skills = matchResumeTerms(body, required);
-        const prompt = resumePrompt(job, skills, checks, roleOverlap(job.description, body));
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(40000)]);
+        const prompt = await withGuidance(resumePrompt(job, skills, checks, roleOverlap(job.description, body)), db, key, {
+            track: "technical", terms: [job.title, ...required, job.description.slice(0, 400)],
+        }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
             body: JSON.stringify(prompt), cache: "no-store", signal,

@@ -1,3 +1,5 @@
+import { withGuidance } from "@/lib/hybrid-guidance";
+import { setTimeout as wait } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { candidateData, draftLimiter, generationRequest } from "@/lib/gemini-job-description";
 import { jobBrief, jobDraft } from "@/lib/job-description";
@@ -61,13 +63,23 @@ export async function POST(request: Request) {
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
         if (!allowDraft(user.id, Date.now())) return reply({ error: "Please wait a minute before generating another draft." }, 429);
-        const result = await fetch(endpoint, {
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(27000)]);
+        const prompt = await withGuidance(generationRequest(brief), db, key, {
+            track: "technical", terms: [brief.title, brief.requirements],
+        }, signal);
+        const send = () => fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(generationRequest(brief)),
-            signal: AbortSignal.any([request.signal, AbortSignal.timeout(22000)]),
+            body: JSON.stringify(prompt),
+            signal,
             cache: "no-store",
         });
+        let result = await send();
+        if ([502, 503, 504].includes(result.status) && !result.headers.has("retry-after")) {
+            await result.body?.cancel();
+            await wait(1200, undefined, { signal });
+            result = await send();
+        }
         if (result.status === 429) return reply({ error: "The Gemini request limit was reached. Try later or write the description manually." }, 429);
         if (!result.ok) return reply({ error: unavailable }, 503);
         const draft = jobDraft(candidateData(await result.json()));
