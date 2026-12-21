@@ -9,6 +9,40 @@ export function skillKey(name: string) {
     return aliases.get(key) ?? key;
 }
 
+// Free-text PDF matching needs token boundaries. For instance, JavaScript is not evidence of Java.
+export function mentionsSkill(text: string, name: string) {
+    const key = skillKey(name);
+    if (!key) return false;
+    const variants = [key, ...[...aliases].filter(([, value]) => value === key).map(([alias]) => alias)];
+    return variants.some(value => {
+        const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+        // A standalone JS abbreviation counts, the suffix in Next.js does not.
+        const boundary = value === "js" ? "(?<![\\p{L}\\p{N}_+#.])" : "(?<![\\p{L}\\p{N}_+#])";
+        return new RegExp(boundary + escaped + "(?![\\p{L}\\p{N}_+#])", "iu").test(text);
+    });
+}
+
+export function matchResumeTerms(text: string, terms: string[]) {
+    const matched: string[] = [];
+    const missing: string[] = [];
+    for (const term of terms) (mentionsSkill(text, term) ? matched : missing).push(term);
+    return { matched, missing };
+}
+
+// Only supplementary terms actually printed in the posting can contribute to the score.
+export function descriptionKeywords(description: string, required: string[], proposed: string[]) {
+    const seen = new Set(required.map(skillKey));
+    const result: string[] = [];
+    for (const value of proposed) {
+        const term = value.trim().replace(/\s+/g, " ");
+        const key = skillKey(term);
+        if (seen.has(key) || !description.toLowerCase().includes(term.toLowerCase()) || !mentionsSkill(description, term)) continue;
+        seen.add(key);
+        result.push(term);
+    }
+    return result;
+}
+
 export function parseSkills(input: string) {
     const unique = new Map<string, string>();
     for (const item of input.split(/[,;\n|]+/)) {

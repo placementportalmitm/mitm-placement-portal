@@ -566,7 +566,7 @@ export default function StudentDashboard() {
                         <div className="rounded-xl border bg-white p-8 text-center text-gray-600">No campus drives are available to you yet.</div>
                     ) : (
                         <CampusDrives key={"drives-" + profile.id} jobs={jobs} profile={profile} gaps={profileGaps} now={now}
-                            filters={driveFilters} onChange={setDriveFilters} onApply={handleApply} />
+                            filters={driveFilters} onChange={setDriveFilters} onApply={handleApply} onEditProfile={() => setIsEditing(true)} />
                     )}
                 </div>
             </div>

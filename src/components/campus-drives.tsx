@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { SkillGap } from "./skill-gap";
+import { ResumeAnalysis } from "./resume-analysis";
 import { stageNames } from "@/lib/application-history";
 import { applicationBlockReason, type StudentAcademics } from "@/lib/drive-eligibility";
 import { acceptsApplications, filterDrives, initialDriveFilters, packageError, type DriveFilters } from "@/lib/drive-search";
@@ -12,7 +13,8 @@ import { ApplyWithRules } from "./placement-rules";
 
 type Props = {
     jobs: StudentDrive[];
-    profile: StudentAcademics & { id: string };
+    profile: StudentAcademics & { id: string; resume_url: string | null };
+    onEditProfile: () => void;
     gaps: string[] | null;
     now: number;
     filters: DriveFilters;
@@ -49,10 +51,12 @@ function statusColor(status: string | null) {
     }
 }
 
-export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onApply }: Props) {
+export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onApply, onEditProfile }: Props) {
     const bookmarks = useDriveBookmarks(profile.id);
     const [studyJob, setStudyJob] = useState<string | null>(null);
     const studying = jobs.find(job => job.id === studyJob);
+    const [resumeJob, setResumeJob] = useState<string | null>(null);
+    const reviewing = jobs.find(job => job.id === resumeJob);
     const locationsId = useId();
     const rangeId = useId();
     const change = (patch: Partial<DriveFilters>) => onChange({ ...filters, ...patch });
@@ -74,6 +78,9 @@ export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onAp
     return (
         <section aria-labelledby="drives-title" id="campus-drives" className="scroll-mt-5 space-y-4">
             {studying && <SkillGap key={studying.id} job={studying} studentId={profile.id} close={() => setStudyJob(null)} />}
+            {reviewing && <ResumeAnalysis key={JSON.stringify([reviewing.id, reviewing.description, reviewing.required_skills, profile.resume_url])}
+                job={reviewing} studentId={profile.id} hasResume={!!profile.resume_url} editProfile={onEditProfile}
+                close={() => setResumeJob(null)} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="drives-title" className="text-xl font-bold text-gray-900">Campus Drives</h2>
                 <div role="group" aria-label="Drive list" className="flex rounded-xl border border-slate-200 bg-white p-1">
@@ -161,10 +168,16 @@ export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onAp
                                     <BookmarkIcon filled={saved} /> {busy ? "Updating…" : saved ? "Saved" : "Save"}
                                 </button>
                             } />
-                            <button type="button" onClick={() => setStudyJob(job.id)}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
-                                Skill gap analysis <span aria-hidden="true">→</span>
-                            </button>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                                <button type="button" onClick={() => setStudyJob(job.id)}
+                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
+                                    Skill gap analysis
+                                </button>
+                                <button type="button" onClick={() => setResumeJob(job.id)}
+                                    className="rounded-lg border border-indigo-200 bg-white px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-50">
+                                    Résumé ATS check
+                                </button>
+                            </div>
                             {!status && !closed && blockReason && <p className="text-sm text-gray-600">{blockReason}</p>}
                             {status || closed || blockReason ? (
                                 <button type="button" disabled className={button + "border " + statusColor(status)}>
