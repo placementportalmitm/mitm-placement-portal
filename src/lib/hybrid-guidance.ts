@@ -4,6 +4,7 @@ const purpose = {
     interview: "Use a relevant scenario to pose a decision with a constraint and a follow-up on testing the decision. Do not reveal a solution. For HR, ask about people and communication only.",
     review: "Use the scenario only to illustrate a better approach. Score only what was asked and answered. Point out a concrete missing step and a way to check it.",
     plan: "Connect the exercises into one small role-specific project, starting with an existing skill. Give each step an independently testable result.",
+    quiz: "Use a relevant example for an original practice problem. Give all information needed in the question. Avoid any dependence on access to the examples.",
     notes: "Adapt one relevant scenario to demonstrate the target skill. Explain the result step by step. Leave unrelated examples out.",
     career: "Choose a distinct portfolio project for each path and name a concrete artefact a beginner can demonstrate. Explain what day-to-day work the project represents.",
     resume: "Use the examples only to suggest how to demonstrate real work in a bullet with placeholders for evidence. Never extract keywords or qualifications from examples.",

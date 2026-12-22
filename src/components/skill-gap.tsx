@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { StudyMaterials } from "./study-materials";
+import { SkillAssessment } from "./skill-assessment";
 import { supabase } from "@/lib/supabase";
 import { skillCoverage, skillKey } from "@/lib/skill-matching";
 import { dailyMinutes, dayRange, durations, learningResource, type Budget, type SkillState, type StudyPlan } from "@/lib/skill-plan";
@@ -206,6 +207,9 @@ export function SkillGap({ job, studentId, close }: Props) {
                     </summary>
                     <Comparison coverage={coverage} study={study} />
                 </details> : <Comparison coverage={coverage} study={study} />}
+                {!!coverage.total && !!coverage.profile.length && <SkillAssessment key={state.revision}
+                    state={state} job={job.id} studentId={studentId} budget={budget}
+                    missing={coverage.missing} matched={coverage.matched} study={study} />}
                 {!!coverage.total && !!coverage.profile.length && <details ref={materials}
                     className="scroll-mt-36 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
                     <summary className="cursor-pointer font-bold text-indigo-950">Videos, study material and AI notes</summary>

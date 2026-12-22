@@ -2,11 +2,23 @@
 
 Students open **Explore careers** on their dashboard after saving technical skills. One to three interests and a weekly time budget shape three career paths. Each has two suggested entry-level roles and three milestones. A replacement resets progress only when a valid new plan is saved. Profile changes flag old suggestions. Students can delete their guidance.
 
+## Skill quizzes and mastery
+
+Open **Skill gap analysis → Skill quizzes and mastery** on a drive. Pick a required skill missing from the profile. Gemini generates five single-answer questions with four choices each. It receives the skill, role title, a limited job description, retrieved technical guidance and, on retakes, the last question texts and missed topics. The prompt excludes account details, grades and submitted answers.
+
+The student can reopen an unfinished quiz. Choices stay in the browser until submission and reset on closing the dialog or changing skills. Supabase grades the five answers once, awarding 20 points per correct answer. Feedback includes missed concepts, exercises and explanations. A retake uses new examples and prioritizes those concepts.
+
+Practice starts at Foundation. The next quiz uses Applied after a score of at least 60% and Challenge after two consecutive scores of at least 80%. These two recent high scores also mark mastery in practice. The displayed average uses up to three recent scores. History shows up to ten graded attempts per drive and skill.
+
+The portal limits access to the student. Scores have no effect on applications, academic verification or HR rankings. Treat them as self-study results. Gemini can make mistakes and the RPC allows students to supply practice questions for their own account. Only use separately validated assessments for formal evaluation.
+
+Run `supabase/tests/adaptive_skill_assessments.sql` in staging to verify grading, privacy, difficulty changes and stale attempts. Use a synthetic student to check quiz generation and the revision link in the browser.
+
 ## What Gemini receives
 
 **Skill gap analysis** offers videos, reading and on-demand notes for any published skill, including matched skills. Direct lessons come from a curated list. Search links are labelled separately. Skills without a direct lesson still get search options. External platforms receive the skill query when a student follows a search link.
 
-The server uses the selected skill's index to look up its name from the authorized drive. Notes and plans share the four-generation-per-minute limit. Generation rechecks the drive and profile revision before returning notes. The notes stay in the open dialog. A student can download a plain-text copy with practice questions, answers and links. Generating notes never writes to the plan or its checklist.
+The server uses the selected skill's index to look up its name from the authorized drive. Quizzes, notes and plans share the four-generation-per-minute limit. Generation rechecks the drive and profile revision before returning notes. The notes stay in the open dialog. A student can download a plain-text copy with practice questions, answers and links. Generating notes never writes to the plan or its checklist.
 
 The server authorizes the original request before searching. The private search catalog contains 31 technical and seven behavioral examples written for practice. Search never indexes user content. Neither the ranking nor the generated suggestions affect eligibility, recruiter rankings or placement decisions.
 

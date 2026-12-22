@@ -33,6 +33,7 @@ interface Student extends Omit<StudentDocuments, "resume_url"> {
     full_name: string;
     usn: string;
     graduation_year: number | null;
+    expected_graduation_year: number | null;
     branch: string | null;
     department: string;
     cgpa: number;
@@ -45,7 +46,7 @@ interface Student extends Omit<StudentDocuments, "resume_url"> {
     is_blacklisted: boolean;
 }
 
-const studentColumns = "id,full_name,usn,graduation_year,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
+const studentColumns = "id,full_name,usn,graduation_year,expected_graduation_year,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
 
 async function readStudentDirectory(): Promise<Student[]> {
     const students: Student[] = [];

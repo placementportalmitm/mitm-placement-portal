@@ -1,3 +1,4 @@
+import { quizPrompt, readQuiz, type Assessment } from "@/lib/skill-assessment";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
@@ -73,11 +74,24 @@ export async function POST(request: Request) {
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
-        const skill = input.notesIndex === null ? null : parseSkills(state.required.join(","))[input.notesIndex];
-        if (input.notesIndex !== null && !skill) return reply({ error: "Choose a published skill for this drive." }, 400);
+        const index = input.notesIndex ?? input.quizIndex;
+        const skill = index === null ? null : parseSkills(state.required.join(","))[index];
+        if (index !== null && !skill) return reply({ error: "Choose a published skill for this drive." }, 400);
+        const quizParams = { p_job: input.job, p_revision: state.revision, p_skill: skill };
+        let practice: Assessment | null = null;
+        if (input.quizIndex !== null) {
+            if (!skill || !coverage.missing.includes(skill) || skill.length > 100) {
+                return reply({ error: "Select a missing skill from this drive." }, 422);
+            }
+            const { data, error } = await db.rpc("skill_assessment", quizParams);
+            if (error) return databaseError(error.code);
+            practice = data as Assessment;
+            if (practice.active) return reply({ practice });
+        }
         const prompt = skill
-            ? await withGuidance(notesPrompt(state, skill, coverage.matched, coverage.matched.includes(skill), input.minutes), db, key,
-                { track: "technical", terms: [skill], task: "notes" }, signal)
+            ? await withGuidance(practice ? quizPrompt(skill, state, practice) :
+                notesPrompt(state, skill, coverage.matched, coverage.matched.includes(skill), input.minutes), db, key,
+                { track: "technical", terms: [skill], task: practice ? "quiz" : "notes" }, signal)
             : await withGuidance(studyPrompt(state, coverage, input), db, key,
                 { track: "technical", terms: [...coverage.missing, state.title, ...coverage.matched], task: "plan" }, signal);
         const send = () => fetch(endpoint, {
@@ -93,6 +107,15 @@ export async function POST(request: Request) {
         if (response.status === 429) return reply({ error: limit }, 429);
         if (!response.ok) return reply({ error: unavailable }, 503);
         const generated = candidateData(await response.json());
+        if (practice) {
+            const questions = readQuiz(generated, practice.last);
+            if (!questions) return reply({ error: "Gemini returned an incomplete or repeated quiz. Please retry." }, 502);
+            const saved = await db.rpc("skill_assessment", {
+                ...quizParams, p_action: "create", p_attempt: practice.last?.id ?? null, p_questions: questions,
+            });
+            if (saved.error) return databaseError(saved.error.code);
+            return reply({ practice: saved.data });
+        }
         if (skill) {
             const notes = readNotes(generated);
             if (!notes) return reply({ error: "Gemini returned incomplete notes. Please retry." }, 502);

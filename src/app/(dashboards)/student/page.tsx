@@ -24,6 +24,7 @@ import { CareerGuidance } from "@/components/career-guidance";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
+import { batchLabel } from "@/lib/placement-report";
 import { useRouter } from "next/navigation";
 
 interface StudentProfile extends StudentDocuments {
@@ -37,6 +38,8 @@ interface StudentProfile extends StudentDocuments {
     branch: string;
     phone_number: string;
     current_semester: number;
+    graduation_year: number | null;
+    expected_graduation_year: number | null;
     cgpa: number;
     active_backlogs: number;
     tenth_percentage: number | null;
@@ -305,6 +308,11 @@ export default function StudentDashboard() {
 
         if (loading) return;
         const form = new FormData(e.currentTarget);
+        const expected = String(form.get("expected_graduation_year") ?? "").trim();
+        if (!profile?.graduation_year && !/^20\d{2}$/.test(expected)) {
+            alert("Enter the four-digit year you expect to graduate, for example 2027.");
+            return;
+        }
         const uploaded: Partial<Record<DocumentField, string>> = {};
         const replaced: string[] = [];
         setLoading(true);
@@ -334,6 +342,7 @@ export default function StudentDashboard() {
                     branch,
                     phone_number: phoneNumber,
                     current_semester: parseInt(semester),
+                    ...(!profile?.graduation_year ? { expected_graduation_year: Number(expected) } : {}),
                     cgpa: parseFloat(cgpa),
                     active_backlogs: parseInt(activeBacklogs),
                     tenth_percentage: tenthPercentage ? parseFloat(tenthPercentage) : null,
@@ -501,6 +510,11 @@ export default function StudentDashboard() {
                         <div className="bg-white p-6 rounded-xl border shadow-sm">
                             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Academic Standing</h3>
                             <p className="text-lg font-bold text-gray-900">CGPA: {profile.cgpa}</p>
+                            <p className="mt-1 text-sm font-medium text-slate-700">
+                                {profile.graduation_year ? batchLabel(profile.graduation_year) + " · Graduating in " + profile.graduation_year
+                                    : profile.expected_graduation_year ? "Expected " + batchLabel(profile.expected_graduation_year) + " · Awaiting TPO confirmation"
+                                    : "Graduation batch awaiting TPO assignment"}
+                            </p>
                             <p className={`text-sm font-semibold mt-1 ${profile.active_backlogs > 0 ? "text-red-600" : "text-green-600"}`}>Active Backlogs: {profile.active_backlogs}</p>
                             <p className="mt-3 text-sm font-semibold">{profile.academic_verified_at ? "Academics verified by TPO" : "Awaiting TPO verification"}</p>
                             {!profile.academic_verified_at && (
@@ -674,6 +688,19 @@ export default function StudentDashboard() {
                                     <option value="7">7th Semester</option>
                                     <option value="8">8th Semester</option>
                                 </select>
+                            </div>
+
+                            <div>
+                                {profile?.graduation_year ? <>
+                                    <p className="text-sm font-medium text-gray-700">Graduating batch</p>
+                                    <p className="mt-2 font-semibold text-indigo-800">{batchLabel(profile.graduation_year)} · {profile.graduation_year}</p>
+                                    <p className="mt-1 text-xs text-gray-600">Contact the TPO for corrections.</p>
+                                </> : <>
+                                    <label htmlFor="expected-year" className="block text-sm font-medium text-gray-700">Expected graduation year</label>
+                                    <input id="expected-year" required name="expected_graduation_year" inputMode="numeric" maxLength={4}
+                                        defaultValue={profile?.expected_graduation_year ?? ""} placeholder="e.g. 2027" className={inputOk} />
+                                    <p className="mt-1 text-xs text-gray-600">Your TPO confirms the official batch for reports.</p>
+                                </>}
                             </div>
 
                             {/* CGPA */}

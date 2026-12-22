@@ -42,7 +42,14 @@ DECLARE
     bad jsonb;
 BEGIN
     PERFORM set_config('request.jwt.claim.sub',owner_id::text,true);
+    PERFORM public.save_student_profile(core || '{"expected_graduation_year":2027,"graduation_year":2031}',details);
+    ASSERT EXISTS(SELECT FROM public.students WHERE id=owner_id AND expected_graduation_year=2027 AND graduation_year IS NULL);
+    BEGIN
+        PERFORM public.save_student_profile(core || '{"expected_graduation_year":27}',details);
+        ASSERT false,'Accepted an ambiguous graduation year';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
     PERFORM public.save_student_profile(core,details);
+    ASSERT EXISTS(SELECT FROM public.students WHERE id=owner_id AND expected_graduation_year=2027);
     IF NOT EXISTS(SELECT FROM public.student_professional_profiles WHERE student_id=owner_id
         AND projects=details->'projects' AND internships=details->'internships' AND languages=ARRAY['Kannada','English'])
         THEN RAISE EXCEPTION 'Missing saved details'; END IF;

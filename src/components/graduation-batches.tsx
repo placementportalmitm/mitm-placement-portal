@@ -5,6 +5,7 @@ import { batchLabel, graduationYear } from "@/lib/placement-report";
 type Profile = {
     id: string; usn: string; full_name: string; branch: string | null;
     department: string; graduation_year: number | null;
+    expected_graduation_year: number | null;
 };
 type Props = { students: Profile[]; saved: (ids: Set<string>, year: number | null) => void };
 const button = "rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-800 disabled:opacity-50";
@@ -28,6 +29,7 @@ export function GraduationBatches({ students, saved }: Props) {
         [s.usn, s.full_name, s.branch || s.department, batchLabel(s.graduation_year ?? 0)]
             .some(value => value?.toLowerCase().includes(query)));
     const all = visible.length > 0 && visible.every(s => chosen.has(s.id));
+    const missing = students.filter(s => s.graduation_year == null).length;
 
     useEffect(() => {
         const node = dialog.current;
@@ -67,9 +69,9 @@ export function GraduationBatches({ students, saved }: Props) {
     return <>
         <button className={button} onClick={() => {
             setReview(false); setNotice(""); setError(""); setChosen(new Set());
-            setClear(false); setInput(""); setOnlyMissing(false); setSearch("");
+            setClear(false); setInput(""); setOnlyMissing(missing > 0); setSearch("");
             dialog.current?.showModal();
-        }}>Assign batches</button>
+        }}>Assign batches{missing > 0 && <span className="ml-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">{missing} unassigned</span>}</button>
         {notice && <span role="status" className="font-semibold text-teal-800">{notice}</span>}
         <dialog ref={dialog} aria-label="Assign graduation batches" onCancel={e => { if (busy) e.preventDefault(); }}
             className="m-auto max-h-[92dvh] w-[min(94vw,42rem)] rounded-2xl bg-white p-5 text-sm text-slate-800 shadow-xl backdrop:bg-slate-950/50">
@@ -93,6 +95,9 @@ export function GraduationBatches({ students, saved }: Props) {
                         {!review && <input type="checkbox" checked={chosen.has(s.id)} onChange={e => toggle([s.id], e.target.checked)} />}
                         <span className="min-w-0 flex-1"><strong>{s.full_name}</strong>
                             <span className="block text-xs text-slate-600">{s.usn} · {s.branch || s.department}</span>
+                            {!s.graduation_year && s.expected_graduation_year && <span className="block text-xs text-indigo-800">
+                                Student expects {batchLabel(s.expected_graduation_year)} ({s.expected_graduation_year})
+                            </span>}
                         </span>
                         <span className="text-xs font-semibold">{s.graduation_year ? batchLabel(s.graduation_year) : "Unassigned"}</span>
                     </label>)}
