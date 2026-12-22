@@ -1,0 +1,44 @@
+import type { Application } from "./applicant-search";
+
+export type DiscoveryHit = {
+    id: string;
+    fts_rank: number | null;
+    semantic_rank: number | null;
+    evidence: string[];
+    score: number;
+};
+
+export type DiscoveryResult = {
+    query: string;
+    profiles: number;
+    indexed: number;
+    semantic: boolean;
+    hits: DiscoveryHit[];
+};
+
+export const queryHint = "Describe technical skills in up to 300 characters. Leave out personal details, contact information and links.";
+
+export function discoveryRequest(input: unknown) {
+    if (!input || typeof input !== "object" || Object.keys(input).length !== 2) return null;
+    const { job, query } = input as { job?: unknown; query?: unknown };
+    if (typeof job !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(job) ||
+        typeof query !== "string" || query.length > 300 || !/[\p{L}\p{N}]/u.test(query) ||
+        /@|https?:|www\.|\b\d[a-z]{2}\d{2}[a-z]{2}\d{3}\b|(?:\d[\s().+-]*){7}|\0/i.test(query)) return null;
+    return { job, query: query.trim().replace(/\s+/g, " ") };
+}
+
+// A stage change doesn't affect relevance. An updated skill list or a new applicant does.
+export function discoveryRoster(applicants: Application[]) {
+    return JSON.stringify(applicants.map(row => [row.id, row.student?.extracted_skills_text]).sort(([a], [b]) =>
+        String(a).localeCompare(String(b))));
+}
+
+export function rankApplicants(rows: Application[], hits: DiscoveryHit[]) {
+    const allowed = new Map(rows.map(row => [row.id, row]));
+    return hits.flatMap(hit => {
+        const row = allowed.get(hit.id);
+        if (!row?.student) return [];
+        allowed.delete(hit.id);
+        return [row];
+    });
+}

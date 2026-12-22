@@ -12,6 +12,8 @@ import { BulkInterviews } from "./bulk-interviews";
 import { EvaluationButton, EvaluationDialog } from "./interview-evaluations";
 import { RecruitmentBoard } from "./recruitment-board";
 import { ApplicantExport } from "./applicant-export";
+import { CandidateDiscovery, DiscoveryEvidence, type DiscoveryState } from "./candidate-discovery";
+import { discoveryRoster, rankApplicants } from "@/lib/candidate-discovery";
 
 type Props = {
     job: { id: string; title: string; required_skills: string[] };
@@ -82,6 +84,8 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
     const [board, setBoard] = useState(false);
     const [showFilters, setShowFilters] = useState(false);
     const [filters, setFilters] = useState(initialApplicantFilters);
+    const [discovery, setDiscovery] = useState<DiscoveryState>(null);
+    const [resetKey, setResetKey] = useState(0);
     const [selection, setSelection] = useState(new Map<string, string>());
     const [page, setPage] = useState(1);
     const [batch, setBatch] = useState<{ decision: BulkDecision; rows: Application[] } | null>(null);
@@ -92,8 +96,13 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
 
     const branches = Array.from(new Set(applicants.map(branchOf).filter(Boolean))).sort();
     const requested = parseSkills(filters.skills);
-    const visible = filterApplicants(applicants, filters, listed =>
+    const roster = discoveryRoster(applicants);
+    const active = approved ? discovery : null;
+    const hits = active && active.roster === roster ? active.result.hits : [];
+    const evidence = new Map(hits.map((hit, i) => [hit.id, { hit, position: i + 1 }]));
+    const filtered = filterApplicants(applicants, filters, listed =>
         requested.length > 0 && !compareSkills(requested, listed).missing.length);
+    const visible = active ? rankApplicants(filtered, hits) : filtered;
     // Paginate the rendered list only. Filters and the review dialog cover all matching pages.
     const pages = Math.ceil(visible.length / pageSize);
     const currentPage = Math.max(1, Math.min(page, pages));
@@ -170,11 +179,15 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                             onClick={() => setShowFilters(value => !value)}>
                             {showFilters ? "Hide filters" : "Filters"}{Object.values(filters).some(Boolean) && " · Active"}
                         </button>}
-                        <button type="button" onClick={() => filter(initialApplicantFilters)} className="font-semibold text-indigo-700 hover:underline">Clear filters</button>
+                        <button type="button" onClick={() => {
+                            setDiscovery(null); setResetKey(n => n + 1); filter(initialApplicantFilters);
+                        }} className="font-semibold text-indigo-700 hover:underline">Clear filters</button>
                     </div>
                     {approved && <ApplicantExport job={job} rows={visible} total={applicants.length} filters={filters}
                         disabled={saving || !!batch || !!problem} />}
                 </div>
+                {approved && applicants.length > 0 && <CandidateDiscovery key={resetKey} job={job} roster={roster} search={active}
+                    onChange={next => { setDiscovery(next); filter({}); }} />}
                 <div className={(board && !showFilters ? "hidden" : "grid") + " grid-cols-2 gap-4 font-medium sm:grid-cols-6"}>
                     <label className="col-span-2">Search
                         <input type="search" className={field} placeholder="Name, USN or skill" value={filters.query} onChange={e => filter({ query: e.target.value })} />
@@ -242,7 +255,10 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                 {notice && <p role="status" className="font-medium text-emerald-800">{notice}</p>}
                 {error && <p role="alert" className="font-medium text-red-800">{error}</p>}
             </div>
-            {!visible.length && !problem && <p className="p-8 text-center text-slate-600">No applicants match these filters. Try clearing a filter.</p>}
+            {!visible.length && !problem && <p className="p-8 text-center text-slate-600">
+                {active && !hits.length ? "No candidates to show. Try another skill or clear discovery." :
+                    "No applicants match these filters. Try clearing a filter."}
+            </p>}
             {board ? <RecruitmentBoard rows={visible} required={job.required_skills ?? []} enabled={approved && !saving}
                 evaluate={setEvaluating} selection={selection} toggle={toggle} changeStage={changeStage} schedule={schedule} /> : <>
                 {pages > 1 && <nav aria-label="Applicant pages" className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2 sm:px-6">
@@ -257,6 +273,7 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                 <ul className="divide-y divide-slate-200">
                     {pageRows.map(app => {
                         const s = app.student;
+                        const explanation = evidence.get(app.id);
                         const checked = approved && canDecide(app, "rejected") && selection.get(app.id) === app.updated_at;
                         return (
                             <li key={app.id} className={"grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-4 px-4 py-5 [overflow-wrap:anywhere] sm:px-6 lg:grid-cols-[auto_1.4fr_0.85fr_1.2fr_1fr] lg:gap-x-5 " + (checked ? "bg-indigo-50/70" : "")}>
@@ -273,7 +290,7 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                                 </div>
                                 <div className="col-start-2 flex flex-wrap gap-2 lg:col-auto lg:flex-col lg:items-start">
                                     <span className="rounded-md bg-indigo-100 px-2 py-1 text-xs font-bold text-indigo-900">
-                                        {Number.isFinite(app.match_score) ? app.match_score + "% AI match" : "Match unavailable"}
+                                        {Number.isFinite(app.match_score) ? app.match_score + (active ? "% job match" : "% AI match") : "Match unavailable"}
                                     </span>
                                     <span className="font-semibold text-slate-900">CGPA {s?.cgpa ?? "N/A"}</span>
                                     <span className="text-xs">Backlogs {s?.active_backlogs ?? "N/A"}</span>
@@ -283,6 +300,7 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                                     <ApplicantStage app={app} approved={approved} changeStage={changeStage} schedule={schedule} />
                                     <EvaluationButton onClick={() => setEvaluating(app)} />
                                 </div>
+                                {explanation && <DiscoveryEvidence {...explanation} />}
                             </li>
                         );
                     })}
