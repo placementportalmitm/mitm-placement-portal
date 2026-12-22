@@ -22,7 +22,7 @@ export function queryText(terms: string[]) {
         .replace(/\s+/g, " ").trim().slice(0, 1200);
 }
 
-async function embed(query: string, key: string, signal: AbortSignal) {
+export async function embedQuery(query: string, key: string, signal: AbortSignal) {
     const model = "models/gemini-embedding-001";
     const result = await fetch("https://generativelanguage.googleapis.com/v1beta/" + model + ":embedContent", {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -43,7 +43,7 @@ export async function withGuidance<T extends Prompt>(prompt: T, db: SupabaseClie
     const query = queryText(search.terms);
     if (!query || signal.aborted) return prompt;
     try {
-        const vector = await embed(query, key, signal).catch(() => null);
+        const vector = await embedQuery(query, key, signal).catch(() => null);
         if (signal.aborted) return prompt;
         const { data, error } = await db.rpc("search_guidance", {
             p_query: query, p_track: search.track, p_embedding: vector,

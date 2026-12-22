@@ -21,6 +21,7 @@ import { ProfessionalFields, ProfessionalSummary } from "@/components/profession
 import { professionalFromForm, type ProfessionalProfile } from "@/lib/professional-profile";
 import { ResumeGenerator } from "@/components/resume-generator";
 import { CareerGuidance } from "@/components/career-guidance";
+import { AskRecruvia } from "@/components/ask-recruvia";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
@@ -461,6 +462,7 @@ export default function StudentDashboard() {
                             <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
                         </div>
                         <div className="flex flex-wrap gap-3">
+                            <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
                             <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
                                 onRevealDrive={() => setDriveFilters(initialDriveFilters)} />
                             <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>

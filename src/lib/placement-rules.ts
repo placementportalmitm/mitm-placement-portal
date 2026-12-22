@@ -3,6 +3,28 @@ export type PlacementRules = {
     rules: string[];
 };
 
+export type Rulebook = PlacementRules & {
+    publishedAt: string | null;
+    indexed: number;
+    history: (PlacementRules & { publishedAt: string | null })[];
+};
+
+export function isRulebook(value: unknown): value is Rulebook {
+    return isPlacementRules(value) && "indexed" in value && typeof value.indexed === "number"
+        && Number.isInteger(value.indexed) && value.indexed >= 0 && value.indexed <= value.rules.length
+        && "publishedAt" in value && (value.publishedAt === null || typeof value.publishedAt === "string")
+        && "history" in value && Array.isArray(value.history) && value.history.every(isPlacementRules);
+}
+
+export function ruleProblem(rules: string[]) {
+    if (!rules.length || rules.length > 30) return "Publish between 1 and 30 rules.";
+    if (rules.some(rule => typeof rule !== "string" || !rule.trim() || rule.length > 500)) {
+        return "Each rule needs 1 to 500 characters.";
+    }
+    const unique = new Set(rules.map(rule => rule.trim().toLowerCase().replace(/\s+/g, " ")));
+    return unique.size !== rules.length ? "Remove duplicate rules before publishing." : "";
+}
+
 export type Acceptance = {
     rules_version: number;
     accepted_rules: string[];
