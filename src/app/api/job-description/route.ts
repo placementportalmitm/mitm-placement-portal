@@ -65,7 +65,7 @@ export async function POST(request: Request) {
         if (!allowDraft(user.id, Date.now())) return reply({ error: "Please wait a minute before generating another draft." }, 429);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(27000)]);
         const prompt = await withGuidance(generationRequest(brief), db, key, {
-            track: "technical", terms: [brief.title, brief.requirements],
+            task: "draft", track: "technical", terms: [brief.title, brief.requirements],
         }, signal);
         const send = () => fetch(endpoint, {
             method: "POST",

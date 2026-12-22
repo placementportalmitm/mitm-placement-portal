@@ -15,6 +15,18 @@ export function planRequest(value: unknown): Input | null {
     return { job, revision, id, days, minutes };
 }
 
+// A notes request can select a position in the official skill list, never a free-form prompt.
+export function studyRequest(value: unknown) {
+    const plan = planRequest(value);
+    if (!plan || !value || typeof value !== "object") return null;
+    const isNotes = Object.hasOwn(value, "notesIndex");
+    if (Object.keys(value).length !== (isNotes ? 6 : 5)) return null;
+    if (!isNotes) return { ...plan, notesIndex: null };
+    const { notesIndex } = value as { notesIndex: unknown };
+    if (typeof notesIndex !== "number" || !Number.isInteger(notesIndex) || notesIndex < 0 || notesIndex >= 100) return null;
+    return { ...plan, notesIndex };
+}
+
 function clean(text: string, length = 100) {
     return text.slice(0, length).replace(/\S+@\S+|https?:\/\/\S+|\b\d{10,}\b/gi, "[omitted]").trim();
 }

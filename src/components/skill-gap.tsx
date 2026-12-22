@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { StudyMaterials } from "./study-materials";
 import { supabase } from "@/lib/supabase";
 import { skillCoverage, skillKey } from "@/lib/skill-matching";
 import { dailyMinutes, dayRange, durations, learningResource, type Budget, type SkillState, type StudyPlan } from "@/lib/skill-plan";
@@ -17,7 +18,7 @@ function Resource({ skill }: { skill: string }) {
     </a>;
 }
 
-function Comparison({ coverage }: { coverage: ReturnType<typeof skillCoverage> }) {
+function Comparison({ coverage, study }: { coverage: ReturnType<typeof skillCoverage>; study: (skill: string) => void }) {
     const { matched, missing, profile, total } = coverage;
     if (!total) return <p>This drive has no published skill requirements. Check the job description for details.</p>;
     if (!profile.length) return <p>Go to <strong>Edit Profile → Technical Skills</strong> and save your skills to compare them with this role.</p>;
@@ -44,14 +45,15 @@ function Comparison({ coverage }: { coverage: ReturnType<typeof skillCoverage> }
             <ul className="mt-2 divide-y divide-slate-100">
                 {missing.map(skill => <li key={skill} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span className="rounded-md bg-amber-50 px-2.5 py-1 font-medium text-amber-950">{skill}</span>
-                    <Resource skill={skill} />
+                    <button className="font-semibold text-indigo-700 hover:underline" onClick={() => study(skill)}>Study {skill} <span aria-hidden="true">↓</span></button>
                 </li>)}
             </ul>
         </div> : <p className="text-emerald-800">All required skills are listed. Build a plan to practise applying them to this role.</p>}
     </section>;
 }
 
-function Checklist({ plan, completed, busy, toggle }: {
+function Checklist({ plan, completed, busy, toggle, study }: {
+    study: (skill: string) => void;
     plan: StudyPlan; completed: number[]; busy: boolean; toggle: (index: number, done: boolean) => void;
 }) {
     return <section className="space-y-4" aria-label="Saved preparation plan">
@@ -74,7 +76,9 @@ function Checklist({ plan, completed, busy, toggle }: {
                 <h4 className="font-bold text-slate-950">{step.topic}</h4>
                 <p className="leading-6">{step.task}</p>
                 <p className="rounded-lg bg-slate-50 p-3 text-slate-800"><strong className="block">Check your work</strong>{step.checkpoint}</p>
-                <Resource skill={step.skill} />
+                <div className="flex flex-wrap justify-between gap-2"><Resource skill={step.skill} />
+                    <button className="font-semibold text-indigo-700 hover:underline" onClick={() => study(step.skill)}>Videos and notes</button>
+                </div>
             </li>)}
         </ol>
         {completed.length === plan.steps.length && <p role="status" className="font-semibold text-emerald-800">
@@ -105,6 +109,16 @@ export function SkillGap({ job, studentId, close }: Props) {
     const [error, setError] = useState("");
     const [reload, setReload] = useState(0);
     const [editing, setEditing] = useState(false);
+    const materials = useRef<HTMLDetailsElement>(null);
+    const [selected, setSelected] = useState("");
+    function study(skill: string) {
+        setSelected(skill);
+        if (materials.current) {
+            materials.current.open = true;
+            materials.current.scrollIntoView({ block: "start" });
+            materials.current.querySelector("select")?.focus({ preventScroll: true });
+        }
+    }
     const coverage = state && skillCoverage(state.required, state.listed);
 
     useEffect(() => {
@@ -190,10 +204,17 @@ export function SkillGap({ job, studentId, close }: Props) {
                     <summary className="cursor-pointer font-semibold text-indigo-900">
                         Skill comparison · {coverage.matched.length} of {coverage.total} listed
                     </summary>
-                    <Comparison coverage={coverage} />
-                </details> : <Comparison coverage={coverage} />}
+                    <Comparison coverage={coverage} study={study} />
+                </details> : <Comparison coverage={coverage} study={study} />}
+                {!!coverage.total && !!coverage.profile.length && <details ref={materials}
+                    className="scroll-mt-36 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+                    <summary className="cursor-pointer font-bold text-indigo-950">Videos, study material and AI notes</summary>
+                    <StudyMaterials state={state} job={job.id} studentId={studentId} budget={budget} busy={!!busy}
+                        selected={[...coverage.missing, ...coverage.matched].find(s => s === selected) ?? coverage.missing[0] ?? coverage.matched[0]}
+                        select={setSelected} />
+                </details>}
                 {state.plan && !editing && <>
-                    <Checklist plan={state.plan} completed={state.completed} busy={!!busy} toggle={(i, done) => void run("check", i, done)} />
+                    <Checklist study={study} plan={state.plan} completed={state.completed} busy={!!busy} toggle={(i, done) => void run("check", i, done)} />
                     <div className="flex flex-wrap justify-between gap-3">
                         <button className={secondary} disabled={!!busy} onClick={() => { setEditing(true); dialog.current?.scrollTo(0, 0); }}>Change plan</button>
                         <button className="font-semibold text-rose-700" disabled={!!busy} onClick={() => void run("delete")}>Delete plan</button>

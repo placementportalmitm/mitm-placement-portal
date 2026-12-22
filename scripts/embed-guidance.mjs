@@ -2,9 +2,11 @@
 // node --env-file=.env.local scripts/embed-guidance.mjs
 import { readFileSync } from "node:fs";
 
-const source = readFileSync(new URL("../supabase/migrations/20261221170000_hybrid_guidance_search.sql", import.meta.url), "utf8");
+const study = process.argv.includes("--study");
+const file = study ? "20261222014500_study_examples.sql" : "20261221170000_hybrid_guidance_search.sql";
+const source = readFileSync(new URL("../supabase/migrations/" + file, import.meta.url), "utf8");
 const rows = [...source.matchAll(/^\('([a-z]+)','(?:technical|hr)','([^']+)','([^']+)','([^']+)'\)[,;]$/gm)];
-if (rows.length !== 26) throw Error("Check the guidance examples before embedding.");
+if (rows.length !== (study ? 12 : 26)) throw Error("Check the guidance examples before embedding.");
 const model = "models/gemini-embedding-001";
 const requests = rows.map(([, , topic, keywords, example]) => ({
     model, taskType: "RETRIEVAL_DOCUMENT", outputDimensionality: 768,

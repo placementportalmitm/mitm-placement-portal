@@ -55,3 +55,47 @@ export function learningResource(key: string) {
     url.searchParams.set("q", key.slice(0, 100));
     return { name: "Search MIT OpenCourseWare", url: url.href };
 }
+
+type Lesson = { name: string; url: string };
+const youtube = (id: string, title: string): Lesson => ({ name: title, url: "https://www.youtube.com/watch?v=" + id });
+const series = (topic: string): Lesson => ({
+    name: "Microsoft Learn · Beginner series", url: "https://learn.microsoft.com/en-us/shows/beginners-series-to-" + topic + "/",
+});
+const web = { name: "Harvard CS50 · HTML and CSS", url: "https://cs50.harvard.edu/web/2020/weeks/0/" };
+const sql = { name: "Harvard CS50 · Databases with SQL", url: "https://cs50.harvard.edu/sql/" };
+const lessons: Record<string, Lesson[]> = {
+    react: [youtube("x4rFhThSX04", "YouTube · React with practice projects"), { name: "Scrimba · Interactive React course", url: "https://scrimba.com/learn-react-c0e" }],
+    "next.js": [youtube("I1V9YWqRIeI", "YouTube · Build a full stack app with Next.js 16")],
+    "node.js": [series("nodejs"), youtube("Oe421EPjeBE", "YouTube · Node.js and Express")],
+    postgresql: [youtube("qw--VYLpxG4", "YouTube · PostgreSQL for beginners"), sql],
+    "tailwind css": [youtube("H_kSd4kn0E8", "YouTube · Tailwind CSS v4 crash course")],
+    sql: [sql], html: [web], css: [web],
+    javascript: [series("javascript")],
+    typescript: [youtube("30LWjhZzg50", "YouTube · TypeScript fundamentals")],
+    python: [{ name: "Harvard CS50 · Programming with Python", url: "https://cs50.harvard.edu/python/" }],
+    "machine learning": [{ name: "Harvard CS50 · AI with Python", url: "https://cs50.harvard.edu/ai/" }],
+    java: [youtube("xk4_1vDrzzo", "YouTube · Java for beginners")],
+    git: [youtube("RGOj5yH7evk", "YouTube · Git and GitHub")],
+    excel: [youtube("Vl0H-qTclOg", "YouTube · Excel for beginners")],
+    "power bi": [youtube("VaOhNqNtGGE", "YouTube · Power BI for beginners")],
+};
+lessons["ms excel"] = lessons["microsoft excel"] = lessons.excel;
+lessons.ml = lessons["machine learning"];
+lessons.nextjs = lessons["next.js"];
+
+// Links are curated or restricted to platform searches. No generated URLs or profile data.
+export function studyResources(key: string) {
+    const direct = Object.hasOwn(lessons, key) ? lessons[key] : [];
+    const safe = key.length <= 100 && !/@|https?:|www\.|\d{7,}|\b\d[a-z]{2}\d{2}[a-z]{2}\d{3}\b/i.test(key);
+    const query = safe ? key : "";
+    const video = new URL("https://www.youtube.com/results");
+    video.searchParams.set("search_query", (query + " beginner tutorial").trim());
+    const course = new URL("https://www.coursera.org/search");
+    course.searchParams.set("query", query);
+    const search = [
+        { name: "Search YouTube", url: video.href },
+        { name: "Search Coursera", url: course.href },
+    ];
+    const reading = learningResource(query);
+    return { direct, reading, search };
+}

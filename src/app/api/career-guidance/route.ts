@@ -68,7 +68,7 @@ export async function POST(request: Request) {
         if (!key) return reply({ error: unavailable }, 503);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
         const prompt = await withGuidance(careerPrompt(skills, input), db, key, {
-            track: "technical", terms: [...input.interests, ...skills],
+            task: "career", track: "technical", terms: [...input.interests, ...skills],
         }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },

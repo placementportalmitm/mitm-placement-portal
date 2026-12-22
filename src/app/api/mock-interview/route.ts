@@ -69,7 +69,7 @@ export async function POST(request: Request) {
         }
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
         const prompt = await withGuidance(interviewPrompt(job, input), db, key, {
-            track: input.track,
+            task: input.action === "start" ? "interview" : "review", track: input.track,
             terms: [
                 ...(input.track === "hr" ? ["teamwork motivation communication priorities"] : []),
                 job.title, ...(job.skills ?? []), (job.description ?? "").slice(0, 400),

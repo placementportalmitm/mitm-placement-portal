@@ -4,12 +4,17 @@ Students open **Explore careers** on their dashboard after saving technical skil
 
 ## What Gemini receives
 
-The server authorizes the original request before searching. The private search catalog contains 21 technical and five behavioral examples written for practice. Search never indexes user content. Neither the ranking nor the generated suggestions affect eligibility, recruiter rankings or placement decisions.
+**Skill gap analysis** offers videos, reading and on-demand notes for any published skill, including matched skills. Direct lessons come from a curated list. Search links are labelled separately. Skills without a direct lesson still get search options. External platforms receive the skill query when a student follows a search link.
+
+The server uses the selected skill's index to look up its name from the authorized drive. Notes and plans share the four-generation-per-minute limit. Generation rechecks the drive and profile revision before returning notes. The notes stay in the open dialog. A student can download a plain-text copy with practice questions, answers and links. Generating notes never writes to the plan or its checklist.
+
+The server authorizes the original request before searching. The private search catalog contains 31 technical and seven behavioral examples written for practice. Search never indexes user content. Neither the ranking nor the generated suggestions affect eligibility, recruiter rankings or placement decisions.
 
 | Feature | Search input | Source of truth |
 | --- | --- | --- |
 | Technical mock interview and review | Applied role title, required skills and a short description | The authenticated student's application and official role |
 | HR mock interview and review | Role context plus behavioral topics, restricted to HR scenarios | The same application and interview track |
+| Study notes | One official skill | The visible drive and matched skills |
 | Skill plan | Missing skills, job title and required skills | The visible drive and the student's profile |
 | Résumé analysis | Job title, required skills and a short description | The job and locally extracted document checks |
 | Career guidance | Selected interests and saved skill labels | The student's private preferences and profile |
@@ -29,6 +34,6 @@ If embedding fails, full-text search continues. An unavailable index or empty re
 
 Apply the migrations in timestamp order on PostgreSQL 17 with pgvector in the extensions schema. The sample vectors are already included. Keep `GEMINI_API_KEY` server-side. The applicant matching vectors are separate and remain 3,072-dimensional.
 
-For a new corpus, adapt `scripts/embed-guidance.mjs` to the reviewed source rows and expected count. Run `node --env-file=.env.local scripts/embed-guidance.mjs` and save the output as a new migration after the content changes. Never mix embedding models within the same index.
+To reproduce the additional 12 vectors use `node --env-file=.env.local scripts/embed-guidance.mjs --study`. For a new corpus, adapt `scripts/embed-guidance.mjs` to the reviewed source rows and expected count. Run `node --env-file=.env.local scripts/embed-guidance.mjs` and save the output as a new migration after the content changes. Never mix embedding models within the same index.
 
 Run `node --test tests/*.test.mjs` and the transaction-based `supabase/tests/hybrid_guidance.sql` and `supabase/tests/student_career_guidance.sql` against staging. Check a term such as C++, a paraphrase about turning sales figures into visuals, an unrelated subject and a simulated generation failure. Confirm saved progress survives reload and a different account cannot open it.

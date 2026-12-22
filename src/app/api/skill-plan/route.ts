@@ -2,14 +2,15 @@ import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
 import { candidateData } from "@/lib/gemini-job-description";
-import { planRequest, readStudyPlan, studyPrompt } from "@/lib/gemini-skill-plan";
-import { skillCoverage } from "@/lib/skill-matching";
+import { studyRequest, readStudyPlan, studyPrompt } from "@/lib/gemini-skill-plan";
+import { notesPrompt, readNotes } from "@/lib/study-notes";
+import { parseSkills, skillCoverage } from "@/lib/skill-matching";
 import type { SkillState } from "@/lib/skill-plan";
 
 export const maxDuration = 60;
 const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
-const unavailable = "Gemini could not prepare your plan. Try again in a moment.";
-const limit = "Plan request limit reached. Wait a minute before trying again.";
+const unavailable = "Gemini is temporarily unavailable. Your study links and saved plan are still available.";
+const limit = "Study request limit reached. Wait a minute before trying again.";
 
 function reply(body: object, status = 200) {
     return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -39,7 +40,7 @@ async function readPlanRequest(request: Request) {
             }
             chunks.push(value);
         }
-        return planRequest(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        return studyRequest(JSON.parse(Buffer.concat(chunks).toString("utf8")));
     } catch {
         return null;
     }
@@ -72,9 +73,13 @@ export async function POST(request: Request) {
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
-        const prompt = await withGuidance(studyPrompt(state, coverage, input), db, key, {
-            track: "technical", terms: [...coverage.missing, state.title, ...state.required],
-        }, signal);
+        const skill = input.notesIndex === null ? null : parseSkills(state.required.join(","))[input.notesIndex];
+        if (input.notesIndex !== null && !skill) return reply({ error: "Choose a published skill for this drive." }, 400);
+        const prompt = skill
+            ? await withGuidance(notesPrompt(state, skill, coverage.matched, coverage.matched.includes(skill), input.minutes), db, key,
+                { track: "technical", terms: [skill], task: "notes" }, signal)
+            : await withGuidance(studyPrompt(state, coverage, input), db, key,
+                { track: "technical", terms: [...coverage.missing, state.title, ...coverage.matched], task: "plan" }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
             body: JSON.stringify(prompt), cache: "no-store", signal,
@@ -87,7 +92,17 @@ export async function POST(request: Request) {
         }
         if (response.status === 429) return reply({ error: limit }, 429);
         if (!response.ok) return reply({ error: unavailable }, 503);
-        const plan = readStudyPlan(candidateData(await response.json()), coverage, input);
+        const generated = candidateData(await response.json());
+        if (skill) {
+            const notes = readNotes(generated);
+            if (!notes) return reply({ error: "Gemini returned incomplete notes. Please retry." }, 502);
+            // A read rechecks visibility without spending another generation request or changing progress.
+            const latest = await db.rpc("student_skill_plan", { p_job: input.job, p_action: "read" });
+            if (latest.error) return databaseError(latest.error.code);
+            if (latest.data?.revision !== state.revision) return databaseError("PT409");
+            return reply({ notes });
+        }
+        const plan = readStudyPlan(generated, coverage, input);
         if (!plan) return reply({ error: "Gemini returned an incomplete plan. Please try again." }, 502);
         // Recheck visibility, inputs and previous plan ID after generation. Preserve any prior plan on failure.
         const saved = await db.rpc("student_skill_plan", { ...params, p_action: "save", p_plan: plan });

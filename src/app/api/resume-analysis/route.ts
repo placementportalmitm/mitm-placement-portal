@@ -85,7 +85,7 @@ export async function POST(request: Request) {
         const skills = matchResumeTerms(body, required);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(40000)]);
         const prompt = await withGuidance(resumePrompt(job, skills, checks, roleOverlap(job.description, body)), db, key, {
-            track: "technical", terms: [job.title, ...required, job.description.slice(0, 400)],
+            task: "resume", track: "technical", terms: [job.title, ...required, job.description.slice(0, 400)],
         }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
