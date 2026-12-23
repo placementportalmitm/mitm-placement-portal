@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/prepare-ocr.mjs",
+    "prebuild": "node scripts/prepare-ocr.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -11,11 +13,14 @@
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
     "@supabase/supabase-js": "^2.110.8",
+    "@tesseract.js-data/eng": "1.0.0",
     "fflate": "0.8.4",
     "next": "16.2.6",
+    "pdfjs-dist": "6.5.438",
     "pdfmake": "0.3.16",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "tesseract.js": "7.0.0",
     "unpdf": "3.1.0",
     "write-excel-file": "4.1.17"
   },

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { PlacementDiscipline } from "@/components/placement-discipline";
 import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
+import { MarksReview, type AcademicRecord } from "@/components/marks-review";
 import { TpoFeedback } from "@/components/tpo-feedback";
 import { TpoAnalytics } from "@/components/tpo-analytics";
 import { TpoReports } from "@/components/tpo-reports";
@@ -11,7 +12,7 @@ import { GraduationBatches } from "@/components/graduation-batches";
 import { batchLabel } from "@/lib/placement-report";
 import { TpoAnnouncements } from "@/components/tpo-announcements";
 import { TpoRulebook } from "@/components/tpo-rulebook";
-import { academicFields, type StudentDocuments } from "@/lib/student-documents";
+import { academicFields } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { TpoEligibility } from "@/components/tpo-eligibility";
 import { TpoDrives, readTpoDrives } from "@/components/tpo-drives";
@@ -29,17 +30,9 @@ interface Recruiter {
     approval_reviewed_at: string | null;
 }
 
-interface Student extends Omit<StudentDocuments, "resume_url"> {
-    id: string;
-    full_name: string;
-    usn: string;
+interface Student extends AcademicRecord {
     graduation_year: number | null;
     expected_graduation_year: number | null;
-    branch: string | null;
-    department: string;
-    cgpa: number;
-    active_backlogs: number;
-    academic_verified_at: string | null;
     is_placed: boolean;
     has_pending_offer: boolean;
     placement_offers: { accepted_by_student: boolean | null }[];
@@ -47,7 +40,7 @@ interface Student extends Omit<StudentDocuments, "resume_url"> {
     is_blacklisted: boolean;
 }
 
-const studentColumns = "id,full_name,usn,graduation_year,expected_graduation_year,branch,department,cgpa,active_backlogs,academic_verified_at,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
+const studentColumns = "id,full_name,usn,graduation_year,expected_graduation_year,branch,department,cgpa,active_backlogs,academic_verified_at,marks_review_id,tenth_percentage,twelfth_percentage,tenth_marks_url,twelfth_marks_url,degree_marks_url,is_placed,has_pending_offer,current_offer_tier,is_blacklisted,placement_offers(accepted_by_student)";
 
 async function readStudentDirectory(): Promise<Student[]> {
     const students: Student[] = [];
@@ -72,7 +65,7 @@ export default function TPODashboard() {
     const [discipline, setDiscipline] = useState<Student | null>(null);
     const [studentSearch, setStudentSearch] = useState("");
     const [suspendedOnly, setSuspendedOnly] = useState(false);
-    const [reviewingId, setReviewingId] = useState<string | null>(null);
+    const [reviewing, setReviewing] = useState<Student | null>(null);
     const [reviewNotice, setReviewNotice] = useState("");
     const [jobs, setJobs] = useState<TpoDrive[]>([]);
     const [jobsError, setJobsError] = useState(false);
@@ -138,25 +131,13 @@ export default function TPODashboard() {
         }
     };
 
-    const handleVerifyAcademics = async (student: Student) => {
-        setReviewingId(student.id);
-        setReviewNotice("");
+    const finishReview = async (message: string) => {
+        setReviewing(null);
+        setReviewNotice(message);
         try {
-            const { data, error } = await supabase.rpc("verify_student_academics", {
-                p_student_id: student.id, p_usn: student.usn, p_cgpa: student.cgpa,
-                p_backlogs: student.active_backlogs, p_branch: student.branch?.trim() || student.department.trim(),
-            });
-            if (error) {
-                if (error.code === "PJV03") setStudents(await readStudentDirectory());
-                setReviewNotice(error.message);
-                return;
-            }
-            setStudents(prev => prev?.map(s => s.id === student.id ? { ...s, academic_verified_at: data } : s) ?? null);
-            setReviewNotice(`Academic record verified for ${student.full_name}.`);
+            setStudents(await readStudentDirectory());
         } catch {
-            setReviewNotice("Could not refresh the review. Reload the directory to see the current record.");
-        } finally {
-            setReviewingId(null);
+            setReviewNotice(message + " Reload to refresh the directory.");
         }
     };
 
@@ -350,19 +331,13 @@ export default function TPODashboard() {
                                                 ))}
                                             </td>
                                             <td className="px-6 py-4 text-sm">
-                                                {student.academic_verified_at ? (
-                                                    <span className="font-semibold text-green-700">Verified</span>
-                                                ) : (
-                                                    <>
-                                                        <p className="mb-1 text-amber-800">Pending review</p>
-                                                        <button type="button" onClick={() => handleVerifyAcademics(student)}
-                                                            disabled={reviewingId !== null || !(student.branch?.trim() || student.department?.trim()) || !student.usn.trim()}
-                                                            aria-label={`Verify academics for ${student.full_name}`}
-                                                            className="rounded-md bg-indigo-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50">
-                                                            {reviewingId === student.id ? "Verifying…" : "Verify academics"}
-                                                        </button>
-                                                    </>
-                                                )}
+                                                <p className={student.academic_verified_at ? "font-semibold text-green-700" : "text-amber-800"}>
+                                                    {student.academic_verified_at ? "Verified" : student.marks_review_id ? "Correction requested" : "Pending review"}
+                                                </p>
+                                                <button type="button" onClick={() => setReviewing(student)}
+                                                    className="mt-2 rounded-md bg-indigo-600 px-3 py-1.5 font-semibold text-white">
+                                                    Review marks cards
+                                                </button>
                                             </td>
                                             <td className="px-6 py-4">
                                                 <div className="flex items-center gap-2">
@@ -405,6 +380,7 @@ export default function TPODashboard() {
                                 </tbody>
                             </table>
                         </div>
+                        {reviewing && <MarksReview student={reviewing} close={() => setReviewing(null)} refresh={finishReview} />}
                         {discipline && <PlacementDiscipline student={discipline} onStatus={updateSuspension} onClose={() => setDiscipline(null)} />}
                     </div>
                 )}

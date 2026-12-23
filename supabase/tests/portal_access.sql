@@ -169,7 +169,12 @@ BEGIN
             END IF;
             INSERT INTO public.applications(student_id,job_id,rules_version,accepted_rules) VALUES(student,drive,policy.version,policy.rules);
             RAISE EXCEPTION 'Incomplete application accepted: %',item.field;
-        EXCEPTION WHEN SQLSTATE 'PPC01' THEN NULL; END;
+        EXCEPTION
+            WHEN SQLSTATE 'PPC01' THEN
+                IF item.field NOT IN ('current_semester','resume_url') THEN RAISE; END IF;
+            WHEN SQLSTATE 'PJV01' THEN
+                IF item.field IN ('current_semester','resume_url') THEN RAISE; END IF;
+        END;
     END LOOP;
     BEGIN
         UPDATE public.students SET resume_url=tenth_marks_url WHERE id=student;
@@ -186,6 +191,12 @@ BEGIN
         RAISE EXCEPTION 'Unverified edit accepted';
     EXCEPTION WHEN SQLSTATE 'PJV01' THEN NULL; END;
     UPDATE public.students SET current_semester=8,tenth_percentage=0,twelfth_percentage=100 WHERE id=student;
+    IF EXISTS(SELECT FROM public.students WHERE id=student AND academic_verified_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'Changed school marks kept the old approval';
+    END IF;
+    PERFORM set_config('request.jwt.claim.sub',current_setting('qa.tpo'),true);
+    PERFORM public.verify_student_academics(student,'4MH23CS091',8,0,'CSE');
+    PERFORM set_config('request.jwt.claim.sub',student::text,true);
     -- A complete, verified and eligible student must still accept this drive's current checklist.
     BEGIN
         INSERT INTO public.applications(student_id,job_id) VALUES(student,drive);

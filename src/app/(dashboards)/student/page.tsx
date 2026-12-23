@@ -51,6 +51,7 @@ interface StudentProfile extends StudentDocuments {
     current_offer_tier: string | null;
     is_blacklisted: boolean;
     academic_verified_at: string | null;
+    correctionNote?: string;
 }
 
 // ─── Validation helpers ────────────────────────────────────────────
@@ -245,8 +246,11 @@ export default function StudentDashboard() {
             return;
         }
 
+        const correction = studentData?.marks_review_id && !studentData.academic_verified_at
+            ? await supabase.rpc("current_marks_review", { p_student_id: authData.user.id }) : null;
         if (sessionUser.current !== authData.user.id) return;
-        setProfile(studentData ? { ...studentData, email: authData.user.email ?? "" } : null);
+        setProfile(studentData ? { ...studentData, email: authData.user.email ?? "",
+            correctionNote: correction?.error ? "Reload to see the TPO’s note." : correction?.data?.note } : null);
         setFullName(studentData?.full_name || "");
         setUsn(studentData?.usn || "");
         setPhoneNumber(studentData?.phone_number || "");
@@ -519,6 +523,11 @@ export default function StudentDashboard() {
                             </p>
                             <p className={`text-sm font-semibold mt-1 ${profile.active_backlogs > 0 ? "text-red-600" : "text-green-600"}`}>Active Backlogs: {profile.active_backlogs}</p>
                             <p className="mt-3 text-sm font-semibold">{profile.academic_verified_at ? "Academics verified by TPO" : "Awaiting TPO verification"}</p>
+                            {profile.correctionNote && <div className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                                <p className="font-bold">Correction requested by TPO</p>
+                                <p className="break-words">{profile.correctionNote}</p>
+                                <p className="mt-1">Edit your profile and save the corrected marks or PDF for review.</p>
+                            </div>}
                             {!profile.academic_verified_at && (
                                 <button type="button" onClick={fetchStudentData} className="mt-1 text-sm font-semibold text-indigo-700 underline">Check verification status</button>
                             )}
@@ -761,7 +770,7 @@ export default function StudentDashboard() {
                         <p className="mb-2 text-sm font-medium text-indigo-800">
                             To apply, enter both school percentages and save all four PDFs. You can save your progress now and return later.
                         </p>
-                        <p className="mb-4 text-sm text-gray-600">Each PDF can be up to 5 MB. Combine your degree marks cards into one PDF. You can also generate a résumé after saving your profile. Approved recruiters for your applications can view your résumé. Approved TPOs can review your marks cards.</p>
+                        <p className="mb-4 text-sm text-gray-600">Each PDF can be up to 5 MB. Combine your degree marks cards into one PDF. You can also generate a résumé after saving your profile. Approved recruiters for your applications can view your résumé. Approved TPOs can scan and review your marks cards. Changing school percentages or replacing a marks card requires a new review.</p>
                         <div className="space-y-4">
 
                             {/* 10th */}
