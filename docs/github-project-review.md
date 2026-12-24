@@ -25,7 +25,7 @@ In **HR → View Applicants → Shared GitHub project**, the approved, assigned 
 
 ## Verification and release
 
-1. Apply `supabase/migrations/20261224141924_github_project_reviews.sql` to staging. Run `supabase/tests/github_project_reviews.sql` in staging. Its synthetic accounts, drives and checks run inside a transaction that rolls back.
+1. Apply `supabase/migrations/20261224141924_github_project_reviews.sql` followed by `supabase/migrations/20261224163857_index_application_projects_recipient.sql` to staging. Run `supabase/tests/github_project_reviews.sql` in staging. Its synthetic accounts, drives and checks run inside a transaction that rolls back.
 2. Run `node --test tests/github-project.test.mjs`, the full `node --test tests/*.test.mjs` suite, TypeScript checks and `npm run build`.
 3. Use separate student and approved recruiter sessions against staging. Check a private preview, a share, the pinned source links, a replacement, stale changes from another tab and removal. Confirm the recruiter cannot reopen a removed share. Check the student dialog on a narrow screen.
-4. For a release, apply the same migration to the target database before deploying the UI. Confirm the unauthenticated endpoint returns HTTP 401 and repeat the consent checks with authorized test accounts.
+4. For a release, apply both migrations in order to the target database before deploying the UI. Confirm the unauthenticated endpoint returns HTTP 401 and repeat the consent checks with authorized test accounts.
