@@ -9,6 +9,7 @@ import type { StudentDrive } from "./drive-details";
 import { feedbackResults, type DriveFeedback } from "@/lib/drive-feedback";
 import { FeedbackEditor, StudentFeedback } from "./drive-feedback";
 import { MockInterview } from "./mock-interview";
+import { ProjectReviewButton } from "./project-review";
 
 type Props = {
     studentId: string;
@@ -69,6 +70,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
             {practice && <MockInterview {...practice} studentId={studentId} close={() => setPractice(null)} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="history-title" className="text-xl font-bold text-gray-900">My Applications</h2>
+                <ProjectReviewButton title="Private practice" />
                 <div className="flex items-center gap-3 text-xs">
                     <span role="status" className={live && applications ? "text-emerald-800" : "text-slate-600"}>
                         {applications && (live ? "● Live updates" : "Checking every 30 seconds")}
@@ -123,6 +125,10 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                             title: [job?.company_name, job?.title].filter(Boolean).join(" · ") || "Campus drive" })}>
                                         Mock interview
                                     </button>
+                                    <span className="ml-2 inline-block">
+                                        <ProjectReviewButton application={app.id}
+                                            title={[job?.company_name, job?.title].filter(Boolean).join(" · ") || "Campus application"} />
+                                    </span>
                                     {job?.cancelled_at && <p className="rounded-lg bg-rose-50 p-3 text-rose-900">
                                         Drive cancelled · {job.cancellation_reason}
                                     </p>}

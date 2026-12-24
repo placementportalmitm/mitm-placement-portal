@@ -7,6 +7,7 @@ import { branchOf, canDecide, filterApplicants, filterError, initialApplicantFil
 import { formatStageTime, stageNames, type Interview } from "@/lib/application-history";
 import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { DocumentDownload } from "./student-document";
+import { ProjectReviewButton } from "./project-review";
 import { InterviewEditor } from "./interview-editor";
 import { BulkInterviews } from "./bulk-interviews";
 import { EvaluationButton, EvaluationDialog } from "./interview-evaluations";
@@ -284,6 +285,8 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                                     <h4 className="text-base font-bold text-slate-950">{s?.full_name || "Profile unavailable"}</h4>
                                     <p>{s?.usn} · {branchOf(app) || "Branch unavailable"}</p>
                                     {approved && <DocumentDownload field="resume_url" path={s?.resume_url ?? null} />}
+                                    {approved && <ProjectReviewButton recruiter application={app.id}
+                                        title={[s?.full_name, job.title].filter(Boolean).join(" · ")} />}
                                     {app.rules_accepted_at && <p className="text-xs text-slate-500">
                                         Rules v{app.rules_version} accepted · <time dateTime={app.rules_accepted_at}>{formatStageTime(app.rules_accepted_at)}</time>
                                     </p>}
