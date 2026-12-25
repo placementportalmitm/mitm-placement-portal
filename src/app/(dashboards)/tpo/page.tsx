@@ -7,6 +7,7 @@ import { DocumentDownload } from "@/components/student-document";
 import { MarksReview, type AcademicRecord } from "@/components/marks-review";
 import { TpoFeedback } from "@/components/tpo-feedback";
 import { TpoAnalytics } from "@/components/tpo-analytics";
+import { TpoSupport } from "@/components/tpo-support";
 import { TpoReports } from "@/components/tpo-reports";
 import { GraduationBatches } from "@/components/graduation-batches";
 import { batchLabel } from "@/lib/placement-report";
@@ -57,7 +58,7 @@ async function readStudentDirectory(): Promise<Student[]> {
 export default function TPODashboard() {
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements" | "reports" | "rulebook">("recruiters");
+    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements" | "reports" | "rulebook" | "support">("recruiters");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -225,6 +226,9 @@ export default function TPODashboard() {
                     <button onClick={() => setActiveTab("announcements")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "announcements" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Announcements
                     </button>
+                    <button onClick={() => setActiveTab("support")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "support" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                        Placement support
+                    </button>
                     <button onClick={() => setActiveTab("analytics")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "analytics" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                         Placement analytics
                     </button>
@@ -239,6 +243,9 @@ export default function TPODashboard() {
                     </button>
                 </div>
 
+                {activeTab === "support" && <TpoSupport directory={usn => {
+                    setStudentSearch(usn || ""); setSuspendedOnly(false); setActiveTab("students");
+                }} />}
                 {activeTab === "analytics" && <TpoAnalytics />}
                 {activeTab === "reports" && <TpoReports directory={() => setActiveTab("students")} />}
                 {activeTab === "announcements" && <TpoAnnouncements branches={branches} drives={jobs} />}

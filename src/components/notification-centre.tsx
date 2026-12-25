@@ -18,7 +18,7 @@ type Notice = {
     drive_deadline: string | null;
     announcement_title: string | null;
     announcement_body: string | null;
-    kind: "announcement" | "placement" | "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
+    kind: "support" | "announcement" | "placement" | "drive_update" | "drive" | "deadline" | "shortlist" | "interview" | "offer" | "stage";
     created_at: string;
     is_read: boolean;
     event_kind: string | null;
@@ -30,6 +30,7 @@ type Notice = {
 
 function titleFor(item: Notice) {
     switch (item.kind) {
+        case "support": return "Placement support";
         case "announcement": return item.announcement_title;
         case "placement": return placementNotice(item.event_kind);
         case "drive_update": return noticeTitles[item.event_kind as keyof typeof noticeTitles] ?? "Campus drive updated";
@@ -209,7 +210,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
                         <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
                             {item.kind === "announcement" && <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Placement office</p>}
                             <p className="font-semibold">{titleFor(item)}</p>
-                            {item.kind === "announcement" ? <p className="whitespace-pre-wrap leading-6">{item.announcement_body}</p>
+                            {item.kind === "support" ? null : item.kind === "announcement" ? <p className="whitespace-pre-wrap leading-6">{item.announcement_body}</p>
                             : item.kind === "placement" ? <>
                                 <p className="whitespace-pre-wrap">{item.placement_reason}</p>
                                 {item.event_kind === "suspended" && <p className="text-xs text-slate-700">
@@ -227,6 +228,9 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
                             )}
                             <time dateTime={item.created_at} className="block text-xs text-slate-500">{formatStageTime(item.created_at)}</time>
                             <div className="flex flex-wrap justify-between gap-2 pt-1 text-xs font-semibold text-indigo-700">
+                                {item.kind === "support" && <a href="#placement-support" onClick={() => {
+                                    dialog.current?.close(); void markRead(item);
+                                }}>View support →</a>}
                                 {job && <a href={"#" + target} onClick={() => {
                                     dialog.current?.close();
                                     if (showDrive && !document.getElementById(target)) {

@@ -7,6 +7,7 @@ import { CampusDrives } from "@/components/campus-drives";
 import { acceptsApplications, initialDriveFilters } from "@/lib/drive-search";
 import type { Acceptance } from "@/lib/placement-rules";
 import { MyApplications } from "@/components/my-applications";
+import { StudentSupport } from "@/components/student-support";
 import { feedbackFields, type DriveFeedback } from "@/lib/drive-feedback";
 import { NotificationCentre } from "@/components/notification-centre";
 import { disableAlerts } from "@/lib/browser-alerts";
@@ -547,6 +548,10 @@ export default function StudentDashboard() {
                             </div>
                         </div>
                     </div>
+
+                    <StudentSupport key={"support-" + profile.id} studentId={profile.id} jobs={jobs}
+                        profileSkills={profile.extracted_skills_text ?? ""} edit={() => setIsEditing(true)}
+                        reveal={() => setDriveFilters(initialDriveFilters)} />
 
                     <CareerGuidance key={"career-" + profile.id} studentId={profile.id} editProfile={() => setIsEditing(true)} />
 
