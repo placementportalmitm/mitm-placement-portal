@@ -1,5 +1,6 @@
 "use client";
 
+import { BreakdownChart } from "./breakdown-chart";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { stageNames } from "@/lib/application-history";
@@ -144,17 +145,7 @@ function Report({ report }: { report: RecruitmentReport }) {
                             <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold">{issued} issued</span>
                         </div>
                         {issued ? <>
-                            <div aria-hidden="true" className="mt-4 flex h-4 overflow-hidden rounded-lg bg-slate-100">
-                                {responses.map(r => <div key={r.label} className={r.color} style={{ width: 100 * r.count / issued + "%" }} />)}
-                            </div>
-                            <ul className="mt-4 space-y-2 text-sm">
-                                {responses.map(r => <li key={r.label} className="flex items-center gap-2">
-                                    <span className={"size-2.5 rounded-full " + r.color} aria-hidden="true" />
-                                    <span className="flex-1">{r.label}</span>
-                                    <strong>{r.count}</strong>
-                                    <span className="w-16 text-right text-xs text-slate-600">{rate(r.count, issued)}</span>
-                                </li>)}
-                            </ul>
+                            <BreakdownChart items={responses} unit="Offers"/>
                             <p className="mt-4 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-600">
                                 This chart includes all offers. Acceptance and rejection rates above use only offers students have answered.
                             </p>

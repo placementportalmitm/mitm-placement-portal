@@ -19,6 +19,7 @@
     "@supabase/supabase-js": "^2.110.8",
     "@tesseract.js-data/eng": "1.0.0",
     "fflate": "0.8.4",
+    "lucide-react": "0.577.0",
     "next": "16.2.6",
     "pdfjs-dist": "6.5.438",
     "pdfmake": "0.3.16",

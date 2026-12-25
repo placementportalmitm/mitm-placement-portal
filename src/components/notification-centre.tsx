@@ -176,12 +176,12 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
     const drives = new Map(jobs.map(job => [job.id, job]));
     return <>
         <button type="button" onClick={open} aria-haspopup="dialog"
-            className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-50">
+            className="rv-bell">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 6 2.5 8h-17C3.5 15 6 15 6 9ZM10 20a2.5 2.5 0 0 0 4 0" />
             </svg>
-            Notifications
-            <span aria-live="polite" className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs text-white">{unread}<span className="sr-only"> unread</span></span>
+            <span className="sr-only">Notifications</span>
+            <span aria-live="polite" className={unread?"rv-count":"sr-only"}>{unread}<span className="sr-only"> unread</span></span>
         </button>
         <dialog ref={dialog} aria-labelledby="inbox-heading" className="m-auto max-h-[88dvh] w-[min(94vw,34rem)] rounded-2xl bg-white text-sm text-slate-900 shadow-2xl backdrop:bg-slate-950/40">
             <div className="sticky top-0 z-10 space-y-4 border-b border-slate-200 bg-white px-5 pt-5 pb-3">

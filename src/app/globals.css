@@ -1,11 +1,22 @@
 @import "tailwindcss";
+@import "./portal.css";
+@import "./access.css";
+@import "./motion.css";
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #141932;
+  --rv-muted: #626c84;
+  --rv-blue: #4844e3;
+  --rv-line: #e6eaf3;
+  --rv-bg: #f5f7fc;
+  --rv-ease: cubic-bezier(.22,.8,.24,1);
+  --rv-shadow: 0 4px 16px #27356205, 0 1px 2px #24376504;
 }
 
 @theme inline {
+  --color-indigo-600: #504aed;
+  --color-indigo-700: #403acf;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);

@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase";
 import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { Credentials } from "@/components/credentials";
 
 export default function Login() {
     const [email, setEmail] = useState("");
@@ -61,7 +63,7 @@ export default function Login() {
     if (checkingSession) {
         return (
             <div role="status">
-                <p className="text-gray-500">Loading...</p>
+                <p className="rv-auth-load"><span className="rv-spinner"/>Checking your session…</p>
             </div>
         );
     }
@@ -71,18 +73,11 @@ export default function Login() {
             <div className="w-full">
                 <div className="mb-7">
                     <h1 className="text-3xl font-bold tracking-tight">Welcome back</h1>
-                    <p className="text-sm text-gray-500 mt-2">Log in to your placement dashboard.</p>
+                    <p className="text-sm text-gray-500 mt-2">Log in to your Recruvia account.</p>
                 </div>
 
-                <form onSubmit={handleLogin} className="space-y-5">
-                    <div>
-                        <label className="mb-2 block text-sm font-semibold" htmlFor="email">Email address</label>
-                        <input id="email" name="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="username" className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-950 placeholder-slate-500 focus:border-indigo-600" />
-                    </div>
-                    <div>
-                        <label className="mb-2 block text-sm font-semibold" htmlFor="password">Password</label>
-                        <input id="password" name="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" autoComplete="current-password" className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-950 placeholder-slate-500 focus:border-indigo-600" />
-                    </div>
+                <form aria-busy={loading} onSubmit={handleLogin} className="space-y-5">
+                    <Credentials email={email} setEmail={setEmail} password={password} setPassword={setPassword}/>
 
                     <div className="text-right text-sm">
                         <Link href="/forgot-password" className="font-medium text-indigo-700 hover:underline">Forgot password?</Link>
@@ -90,7 +85,7 @@ export default function Login() {
                     {error && <div role="alert" className="text-sm text-red-600 font-medium">{error}</div>}
 
                     <button type="submit" disabled={loading} className="w-full rounded-lg bg-indigo-700 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60">
-                        {loading ? "Logging in..." : "Log in"}
+                        {loading ? <><span className="rv-spinner"/>Logging in...</> : <>Log in <ArrowRight size={18}/></>}
                     </button>
                 </form>
 

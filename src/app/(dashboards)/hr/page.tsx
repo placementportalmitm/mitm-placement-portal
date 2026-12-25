@@ -2,6 +2,10 @@
 
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
+import { BarChart3, BriefcaseBusiness, CalendarClock, CalendarDays, CheckCircle2, CirclePause, FileBadge, House, MapPin, Plus, SlidersHorizontal, XCircle } from "lucide-react";
+import { PortalFrame, Welcome, Metrics, Empty, type Destination } from "@/components/portal-frame";
+import { useFeedback } from "@/components/portal-feedback";
+import { DashboardLoading, Skeleton } from "@/components/panel-loading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
@@ -36,9 +40,11 @@ interface RecruiterProfile {
 }
 
 export default function HRDashboard() {
+    const notify = useFeedback();
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
     const [profile, setProfile] = useState<RecruiterProfile | null>(null);
+    const [jobsError, setJobsError] = useState(false);
     const [jobs, setJobs] = useState<Job[]>([]);
     const [now] = useDriveClock(jobs);
 
@@ -103,12 +109,13 @@ export default function HRDashboard() {
             setCompanyWebsite(hrData.company_website || "");
             setDesignation(hrData.designation);
 
-            const { data: jobsData } = await supabase
+            const { data: jobsData, error: jobError } = await supabase
                 .from("jobs")
                 .select(managementFields)
                 .eq("recruiter_id", authData.user.id)
                 .order("created_at", { ascending: false });
 
+            setJobsError(!!jobError);
             if (jobsData) setJobs(jobsData);
         }
         setFetching(false);
@@ -139,6 +146,7 @@ export default function HRDashboard() {
                     setOfferModalApp(null);
                     setProfile(null);
                     setJobs([]);
+                    setJobsError(false);
                 }
                 if (!session) {
                     router.replace("/login");
@@ -322,10 +330,10 @@ export default function HRDashboard() {
         if (error) {
             if (error.code === "23P01" && "interview_at" in change) return "conflict";
             if (error.code === "PGRST116") {
-                alert("This application changed or is no longer available. Review the refreshed list.");
+                notify("This application changed or is no longer available. Review the refreshed list.");
                 void fetchApplicants(selectedJob, true);
             } else {
-                alert("Could not update application. " + error.message);
+                notify("Could not update application. " + error.message);
             }
             return;
         }
@@ -343,28 +351,42 @@ export default function HRDashboard() {
         await updateApplication(app, { status: newStatus });
     };
 
-    if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading HR Portal...</div>;
-
+    if (fetching) return <DashboardLoading/>;
     if (profile) {
-        return (
-            <div className="min-h-screen bg-slate-50 px-4 py-6 md:p-8 relative">
-                <div className={(selectedJob ? "max-w-[96rem]" : "max-w-6xl") + " mx-auto space-y-8"}>
-
-                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                        <div>
-                            <h1 className="text-3xl font-bold text-gray-900">Recruiter Portal</h1>
-                            <p className="text-sm text-gray-500 mt-1">{profile.company_name} • {profile.designation}</p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3">
-                            {hasRecruiterApproval(profile) ? (
-                                <span className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold text-sm">✓ Verified by TPO</span>
-                            ) : (
-                                <span className="bg-amber-100 text-amber-800 px-4 py-2 rounded-lg font-bold text-sm">{profile.approval_reviewed_at ? "Approval revoked" : "Pending TPO verification"}</span>
-                            )}
-                            <button onClick={handleLogout} className="px-4 py-2 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
-                        </div>
-                    </div>
-
+        const approved = hasRecruiterApproval(profile);
+        type View = "home"|"calendar"|"history"|"analytics"|"new";
+        const links: Destination<View>[] = [
+            {key:"home",name:"Campus Drives",short:"Drives",icon:House,group:"Recruitment"},
+        ];
+        if (approved) links.push(
+            {key:"calendar",name:"Interview calendar",short:"Interviews",icon:CalendarDays},
+            {key:"history",name:"Offer history",short:"Offers",icon:FileBadge},
+            {key:"analytics",name:"Recruitment analytics",short:"Analytics",icon:BarChart3},
+            {key:"new",name:"Post a drive",icon:Plus,group:"Create"},
+        );
+        const active:View = historyOpen?"history":calendar?"calendar":analyticsDrive!==null?"analytics":showNewJobForm?"new":"home";
+        function navigate(view:View) {
+            if ((!approved && view!=="home") || loading) return;
+            applicantRequest.current++;
+            openDrive.current=null;
+            setSelectedJob(null);
+            setAttendanceDrive(null);
+            setAnalyticsDrive(view==="analytics"?"":null);
+            setHistoryOpen(view==="history");
+            setCalendar(view==="calendar");
+            setShowNewJobForm(view==="new");
+            setError(null);
+            setReceipt("");
+            window.scrollTo(0,0);
+        }
+        const openCount=jobs.filter(j=>driveState(j,now)==="Open").length;
+        const closedCount=jobs.filter(j=>driveState(j,now)==="Closed").length;
+        const soon=jobs.filter(j=>driveState(j,now)==="Open"&&Date.parse(j.deadline)<=now+7*86400000).length;
+        return <PortalFrame role="Recruiter Portal" name={profile.full_name} detail={profile.company_name}
+            items={links} active={active} select={navigate} logout={handleLogout}
+            title={selectedJob?"Applicants":attendanceDrive?"Attendance":undefined}
+            actions={approved?<span className="rv-green rv-verified"><CheckCircle2 size={15}/> Verified by TPO</span>:undefined}>
+            <div className="rv-page" key={selectedJob?.id||attendanceDrive||active}>
                     {historyOpen && hasRecruiterApproval(profile) ? (
                         <HROfferHistory key={profile.id} recruiterId={profile.id} onBack={() => setHistoryOpen(false)} />
                     ) : calendar && hasRecruiterApproval(profile) ? (
@@ -402,7 +424,7 @@ export default function HRDashboard() {
                                 {issuedCount} {issuedCount === 1 ? "offer" : "offers"} issued. See Offer history for responses.
                             </p>}
                             {loadingApplicants ? (
-                                <div className="p-12 text-center text-gray-500">Loading applicants...</div>
+                                <Skeleton message="Loading applicants"/>
                             ) : applicantsError && !applicants.length ? (
                                 <div role="alert" className="p-12 text-center text-red-700">Could not load applicants. Please try again.</div>
                             ) : applicants.length === 0 ? (
@@ -421,65 +443,49 @@ export default function HRDashboard() {
 
                     ) : !showNewJobForm ? (
 
-                        <div className="space-y-6">
-                            <div className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
-                                <h2 className="col-span-2 mr-auto text-xl font-bold text-gray-900">Your Campus Drives</h2>
-                                {hasRecruiterApproval(profile) && (
-                                    <button type="button" onClick={() => setHistoryOpen(true)}
-                                        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
-                                        Offer history
-                                    </button>
-                                )}
-                                {hasRecruiterApproval(profile) && (
-                                    <button type="button" onClick={() => setCalendar(true)}
-                                        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
-                                        Interview calendar
-                                    </button>
-                                )}
-                                {hasRecruiterApproval(profile) && (
-                                    <button type="button" onClick={() => setAnalyticsDrive("")}
-                                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-2 py-2.5 sm:px-4 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
-                                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                                            <path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8" />
-                                        </svg>
-                                        Recruitment analytics
-                                    </button>
-                                )}
-                                <button
-                                    onClick={() => setShowNewJobForm(true)}
-                                    disabled={!hasRecruiterApproval(profile)}
-                                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg font-medium text-sm shadow-sm disabled:bg-indigo-400 transition"
-                                >
-                                    + Post New Drive
-                                </button>
+                        <div className="rv-page">
+                            <Welcome label={profile.company_name} title="Recruitment hub"
+                                copy={approved ? "Manage your drives, review applications and plan interviews." :
+                                    profile.approval_reviewed_at?"Recruiter approval revoked. Contact the placement office.":"Your company is awaiting approval from the placement office."}
+                                action={approved?"Post a new drive":undefined} onAction={()=>navigate("new")}/>
+                            {!jobsError && <Metrics items={[
+                                {label:"Total drives",value:jobs.length,icon:BriefcaseBusiness},
+                                {label:"Open for applications",value:openCount,icon:CheckCircle2},
+                                {label:"Closing in 7 days",value:soon,icon:CalendarClock},
+                                {label:"Closed drives",value:closedCount,icon:CirclePause},
+                            ]}/>}
+                            <div className="rv-page-title"><h2>Your campus drives</h2>
+                                {approved && <button className="rv-link" onClick={()=>navigate("analytics")}>View analytics <BarChart3 size={17}/></button>}
                             </div>
-
                             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                             {receipt && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{receipt}</p>}
-                            {jobs.length === 0 ? (
-                                <div className="bg-white rounded-xl p-12 text-center text-gray-500 border border-gray-200 border-dashed">
-                                    You haven’t posted any campus drives yet.
-                                </div>
+                            {jobsError ? (
+                                <Empty title="Couldn’t load your drives">
+                                    <button type="button" onClick={() => void fetchHRData()}>Try again</button>
+                                </Empty>
+                            ) : jobs.length === 0 ? (
+                                <Empty icon={approved?BriefcaseBusiness:XCircle} title={approved?"Your first drive starts here":"No campus drives yet"}>
+                                    {approved?<>Create a job description, set eligibility and preview the drive before publishing.
+                                        <button onClick={()=>navigate("new")}>Create a drive →</button></>:"The placement office must approve your company before you can post a drive."}
+                                </Empty>
                             ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                <div className="rv-job-grid">
                                     {jobs.map((job) => {
                                         const state = driveState(job, now);
                                         const open = state === "Open";
                                         return (
-                                        <div key={job.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
+                                        <article key={job.id} className="rv-job">
                                             <div>
-                                                <div className="flex justify-between items-start mb-2">
-                                                    <h3 className="font-bold text-gray-900">{job.title}</h3>
-                                                    <span className={`text-xs px-2 py-1 rounded-md font-bold uppercase ${open ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                                                        {state}
-                                                    </span>
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <h3>{job.title}</h3>
+                                                    <span className={open?"rv-green":"rv-pill"}>{state}</span>
                                                 </div>
-                                                <p className="text-sm text-gray-600 font-medium">💰 {job.ctc_lpa} LPA ({job.tier})</p>
-                                                <p className="mt-2 text-sm text-gray-700">{job.location}</p>
-                                                <p className="mt-2 text-xs text-gray-600">{open ? "Apply by" : "Deadline"} · {formatStageTime(job.deadline)}</p>
+                                                <p><MapPin size={15}/>{job.location||"Location pending"} · ₹{job.ctc_lpa} LPA · {job.tier}</p>
+                                                <p><CalendarDays size={15}/>{open?"Apply by":"Deadline"} · {formatStageTime(job.deadline)}</p>
                                                 {job.cancelled_at && <p className="mt-3 break-words rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{job.cancellation_reason}</p>}
                                             </div>
                                             {hasRecruiterApproval(profile) && !job.cancelled_at && (
+                                                <details><summary><SlidersHorizontal size={15}/> Manage drive</summary>
                                                 <div className="mt-5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
                                                     {actionsFor(state).map(action => (
                                                         <button key={action} type="button" onClick={() => {
@@ -493,23 +499,24 @@ export default function HRDashboard() {
                                                         </button>
                                                     ))}
                                                 </div>
+                                                </details>
                                             )}
-                                            <button onClick={() => fetchApplicants(job)} className="mt-5 w-full bg-gray-50 hover:bg-indigo-50 hover:text-indigo-700 text-gray-700 py-2.5 rounded-md text-sm font-bold border border-gray-200 transition">
-                                                View Applicants →
-                                            </button>
+                                            <div className="rv-job-actions">
+                                                <button className="rv-primary" onClick={()=>{void fetchApplicants(job);window.scrollTo(0,0);}}>View Applicants →</button>
                                             {hasRecruiterApproval(profile) && (
                                                 <button type="button" onClick={() => setAttendanceDrive(job.id)}
-                                                    className="mt-3 py-1 text-sm font-semibold text-teal-800 hover:underline">
+                                                    className="py-1 text-sm font-semibold text-teal-800 hover:underline">
                                                     Live attendance
                                                 </button>
                                             )}
                                             {hasRecruiterApproval(profile) && (
                                                 <button type="button" onClick={() => setAnalyticsDrive(job.id)}
-                                                    className="mt-3 py-1 text-sm font-semibold text-indigo-700 hover:underline">
+                                                    className="py-1 text-sm font-semibold text-indigo-700 hover:underline">
                                                     Drive analytics
                                                 </button>
                                             )}
-                                        </div>
+                                            </div>
+                                        </article>
                                         );
                                     })}
                                 </div>
@@ -634,16 +641,15 @@ export default function HRDashboard() {
                         onIssued={() => {
                             setOfferModalApp(null);
                             void fetchApplicants(selectedJob, true);
-                            alert("Offer issued. Acceptance closes further applications. Decline or expiry releases the hold.");
+                            notify("Offer issued. Acceptance closes further applications. Decline or expiry releases the hold.", "success");
                         }} />
                 )}
-            </div>
-        );
+        </PortalFrame>;
     }
 
     // --- VIEW 3: HR ONBOARDING FORM ---
     return (
-        <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+        <div className="rv-setup min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
             <div className="sm:mx-auto sm:w-full sm:max-w-md">
                 <h2 className="text-center text-3xl font-extrabold text-gray-900">Recruiter Setup</h2>
                 <p className="mt-2 text-center text-sm text-gray-600">Register your company profile to start hiring.</p>

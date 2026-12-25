@@ -2,6 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
+import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronRight, ClipboardCheck, FileSpreadsheet, GraduationCap, HeartHandshake, House, Megaphone, MessagesSquare, Trophy, Users } from "lucide-react";
+import { DashboardLoading } from "@/components/panel-loading";
+import { Empty, Metrics, PortalFrame, Welcome, type Destination } from "@/components/portal-frame";
+import { useFeedback } from "@/components/portal-feedback";
+import { BreakdownChart } from "@/components/breakdown-chart";
+import { driveState } from "@/lib/drive-management";
+import { useDriveClock } from "@/lib/use-drive-clock";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
@@ -61,9 +68,10 @@ async function readStudentDirectory(): Promise<Student[]> {
 }
 
 export default function TPODashboard() {
+    const notify = useFeedback();
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements" | "reports" | "rulebook" | "support">("recruiters");
+    const [activeTab, setActiveTab] = useState<"home" | "recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements" | "reports" | "rulebook" | "support">("home");
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -130,7 +138,8 @@ export default function TPODashboard() {
         setSavingRecruiter(true);
         try {
             const { data, error } = await supabase.rpc("review_recruiter", { p_recruiter_id: id, p_approved: approved });
-            if (error) return alert(error.message);
+            if (error) return notify(error.message);
+            notify(approved ? "Recruiter approved." : "Recruiter approval revoked.", "success");
             setRecruiters(prev => prev.map(r => r.id === id ? { ...r, is_verified_by_tpo: approved, approval_reviewed_at: data } : r));
         } finally {
             setSavingRecruiter(false);
@@ -187,11 +196,12 @@ export default function TPODashboard() {
         const { error } = await supabase.rpc("set_student_restriction", {
             p_student_id: studentId, p_blacklisted: null, p_placed: isPlaced, p_tier: finalTier,
         });
-        if (error) alert("Failed to update placement status: " + error.message);
+        if (error) notify("Failed to update placement status: " + error.message);
         else setStudents(prev => prev?.map(s => s.id === studentId ? { ...s, is_placed: isPlaced, current_offer_tier: finalTier } : s) ?? null);
     };
 
-    if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading TPO Master Portal...</div>;
+    const [now] = useDriveClock(jobs);
+    if (fetching) return <DashboardLoading/>;
 
     const pendingRecruiters = recruiters.filter(r => !hasRecruiterApproval(r));
     const verifiedRecruiters = recruiters.filter(hasRecruiterApproval);
@@ -200,47 +210,67 @@ export default function TPODashboard() {
     const search = studentSearch.trim().toLowerCase();
     const directory = students?.filter(s => (!suspendedOnly || s.is_blacklisted) &&
         [s.usn, s.full_name].some(value => value?.toLowerCase().includes(search)));
-
-    return (
-        <div className="min-h-screen bg-slate-50 px-4 py-6 md:p-8">
-            <div className="max-w-7xl mx-auto space-y-6">
-
-                {/* Header */}
-                <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-wrap gap-3 justify-between items-center">
-                    <div>
-                        <h1 className="text-3xl font-bold text-gray-900">Placement Officer Portal</h1>
-                        <p className="text-sm text-gray-500 mt-1">Manage recruitment and student support</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                        <span className="bg-purple-100 text-purple-800 px-4 py-2 rounded-lg font-bold text-sm">TPO Admin</span>
-                        <button onClick={handleLogout} className="px-4 py-2 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
-                    </div>
-                </div>
-
-                <nav aria-label="Placement sections" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1.5 sm:grid-cols-3 lg:flex lg:flex-wrap">
-                    {([
-                        ["recruiters", `Recruiters (${pendingRecruiters.length} Pending)`],
-                        ["students", "Student Directory"],
-                        ["jobs", "Campus Drives"],
-                        ["announcements", "Announcements"],
-                        ["support", "Placement support"],
-                        ["analytics", "Placement analytics"],
-                        ["reports", "Placement reports"],
-                        ["rulebook", "Rulebook"],
-                        ["feedback", "Feedback"],
-                    ] as const).map(([key, name]) => (
-                        <button key={key} aria-pressed={activeTab === key}
-                            onClick={() => {
-                                if (key === "jobs") setRosterJobId(null);
-                                setActiveTab(key);
-                            }}
-                            className={`min-h-11 rounded-lg px-2.5 py-2 text-sm font-semibold transition ${activeTab === key
-                                ? "bg-indigo-700 text-white" : "text-slate-700 hover:bg-indigo-50"}`}>
-                            {name}
+    const checks = students?.filter(s=>!s.academic_verified_at);
+    const placed = students?.filter(s=>s.is_placed).length ?? 0;
+    const pending = students?.filter(s=>!s.is_placed && s.has_pending_offer).length ?? 0;
+    const open = jobs.filter(j=>driveState(j,now)==="Open");
+    type Tab = typeof activeTab;
+    const tabs: Destination<Tab>[] = [
+        {key:"home",name:"Overview",short:"Home",icon:House,group:"Workspace"},
+        {key:"students",name:"Student Directory",short:"Students",icon:GraduationCap},
+        {key:"jobs",name:"Campus Drives",short:"Drives",icon:BriefcaseBusiness},
+        {key:"analytics",name:"Placement analytics",short:"Analytics",icon:BarChart3},
+        {key:"recruiters",name:"Recruiters",icon:Building2,badge:pendingRecruiters.length},
+        {key:"support",name:"Placement support",icon:HeartHandshake,group:"Student services"},
+        {key:"announcements",name:"Announcements",icon:Megaphone},
+        {key:"rulebook",name:"Rulebook",icon:BookOpen},
+        {key:"feedback",name:"Feedback",icon:MessagesSquare},
+        {key:"reports",name:"Placement reports",icon:FileSpreadsheet,group:"Reporting"},
+    ];
+    function navigate(key:Tab) {
+        setRosterJobId(null);
+        setActiveTab(key);
+        if(key==="students"){setStudentSearch("");setSuspendedOnly(false);}
+        window.scrollTo(0,0);
+    }
+    return <PortalFrame role="Placement Officer Portal" name="Placement Office" detail="TPO Admin"
+        items={tabs} active={activeTab} select={navigate} logout={handleLogout}>
+        <div className="rv-page" key={activeTab}>
+            {activeTab==="home" && <>
+                <Welcome label="Training & Placement" title="Placement overview"
+                    copy={checks?.length ? checks.length+" student "+(checks.length===1?"record needs":"records need")+" academic verification." :
+                        "Review campus activity, follow up with students and track offers."}
+                    action="Review students" onAction={()=>navigate("students")}/>
+                <Metrics items={[
+                    {icon:Users,label:"Students",value:students?.length??"—",action:()=>navigate("students")},
+                    {icon:BriefcaseBusiness,label:"Open drives",value:jobsError?"—":open.length,action:()=>navigate("jobs")},
+                    {icon:Building2,label:"Approved recruiters",value:verifiedRecruiters.length,action:()=>navigate("recruiters")},
+                    {icon:Trophy,label:"Students placed",value:students?placed:"—",action:()=>navigate("analytics")},
+                ]}/>
+                <div className="rv-columns">
+                    <section className="rv-panel">
+                        <header><h2>Review queue</h2><ClipboardCheck size={20}/></header>
+                        <button className="rv-drive" onClick={()=>navigate("recruiters")}>
+                            <i className="rv-mono"><Building2 size={21}/></i><div><strong>Recruiter access</strong>
+                            <small>{pendingRecruiters.length ? pendingRecruiters.length+" pending or revoked" : "No outstanding approvals"}</small></div><ChevronRight size={18}/>
                         </button>
-                    ))}
-                </nav>
-
+                        {checks?.slice(0,4).map(s=><button key={s.id} className="rv-drive" onClick={()=>{
+                            navigate("students");setStudentSearch(s.usn);
+                        }}>
+                            <i className="rv-mono rv-mono-1"><GraduationCap size={22}/></i>
+                            <div><strong>{s.full_name}</strong><small>{s.usn} · {s.marks_review_id?"Correction requested":"Verification pending"}</small></div>
+                            <ChevronRight size={17}/></button>)}
+                        {checks?.length===0 && <Empty title="No student reviews pending">New academic records will appear here.</Empty>}
+                        {!checks && <p role="alert">Student directory unavailable. Reload to try again.</p>}
+                    </section>
+                    <section className="rv-panel"><header><h2>Placement status</h2><BarChart3 size={19}/></header>
+                        {students?.length ? <BreakdownChart unit="Students" items={[
+                            {label:"Placed",count:placed},{label:"Pending",count:pending},{label:"No offer",count:students.length-placed-pending}
+                        ]}/> : <Empty title={students?"No students yet":"Records unavailable"}>Placement totals need student records.</Empty>}
+                        <button className="rv-guide" onClick={()=>navigate("analytics")}>Explore analytics <ChevronRight size={17}/></button>
+                    </section>
+                </div>
+            </>}
                 {activeTab === "support" && <TpoSupport directory={usn => {
                     setStudentSearch(usn || ""); setSuspendedOnly(false); setActiveTab("students");
                 }} />}
@@ -256,7 +286,7 @@ export default function TPODashboard() {
                         <div>
                             <h2 className="text-xl font-bold text-gray-900 mb-4">Pending Approvals</h2>
                             {pendingRecruiters.length === 0 ? (
-                                <div className="bg-white rounded-xl p-8 text-center text-gray-500 border border-gray-200 border-dashed">No pending HR approvals.</div>
+                                <Empty title="All caught up">No pending HR approvals. New requests will appear here.</Empty>
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                     {pendingRecruiters.map(hr => (
@@ -309,7 +339,7 @@ export default function TPODashboard() {
                             {directory?.length === 0 && <p className="mt-3 text-sm text-slate-600">No students match this view.</p>}
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="min-w-full divide-y divide-gray-200">
+                            <table className="rv-directory min-w-full divide-y divide-gray-200">
                                 <thead className="bg-gray-50">
                                     <tr>
                                         <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase">Student</th>
@@ -322,12 +352,12 @@ export default function TPODashboard() {
                                 <tbody className="bg-white divide-y divide-gray-200">
                                     {directory?.map(student => (
                                         <tr key={student.id}>
-                                            <td className="px-6 py-4">
+                                            <td data-field="Student" className="px-6 py-4">
                                                 <div className="font-bold text-gray-900">{student.full_name}</div>
                                                 <div className="text-sm text-gray-500">{student.usn}</div>
                                                 <div className="mt-1 text-xs font-semibold text-teal-800">{batchLabel(student.graduation_year ?? 0)}</div>
                                             </td>
-                                            <td className="px-6 py-4 text-sm text-gray-800">
+                                            <td data-field="Academic record" className="px-6 py-4 text-sm text-gray-800">
                                                 <div>{student.branch?.trim() || student.department?.trim() || "Branch missing"}</div>
                                                 <div>CGPA: {student.cgpa}</div>
                                                 <div>Active backlogs: {student.active_backlogs}</div>
@@ -335,7 +365,7 @@ export default function TPODashboard() {
                                                     <DocumentDownload key={field} field={field} path={student[field]} />
                                                 ))}
                                             </td>
-                                            <td className="px-6 py-4 text-sm">
+                                            <td data-field="Verification" className="px-6 py-4 text-sm">
                                                 <p className={student.academic_verified_at ? "font-semibold text-green-700" : "text-amber-800"}>
                                                     {student.academic_verified_at ? "Verified" : student.marks_review_id ? "Correction requested" : "Pending review"}
                                                 </p>
@@ -344,7 +374,7 @@ export default function TPODashboard() {
                                                     Review marks cards
                                                 </button>
                                             </td>
-                                            <td className="px-6 py-4">
+                                            <td data-field="Placement status" className="px-6 py-4">
                                                 <div className="flex items-center gap-2">
                                                     <input
                                                         type="checkbox"
@@ -356,7 +386,8 @@ export default function TPODashboard() {
                                                     />
                                                     {student.is_placed && (
                                                         <select
-                                                            value={student.current_offer_tier || ""}
+                                                            aria-label={`Placement tier for ${student.usn}`}
+                                                        value={student.current_offer_tier || ""}
                                                             disabled={student.is_blacklisted || student.placement_offers.some(offer => offer.accepted_by_student)}
                                                             onChange={(e) => handlePlacementUpdate(student.id, true, e.target.value)}
                                                             className="text-xs font-bold rounded border-gray-300 py-1"
@@ -370,7 +401,7 @@ export default function TPODashboard() {
                                                     {!student.is_placed && <span className="text-sm text-gray-500">{student.has_pending_offer ? "Offer pending" : "Unplaced"}</span>}
                                                 </div>
                                             </td>
-                                            <td className="px-6 py-4">
+                                            <td data-field="Disciplinary" className="px-6 py-4">
                                                 <p className={"text-xs font-semibold " + (student.is_blacklisted ? "text-rose-700" : "text-slate-600")}>
                                                     {student.is_blacklisted ? "Suspended" : "No suspension"}
                                                 </p>
@@ -399,7 +430,6 @@ export default function TPODashboard() {
                         branches={branches}
                         update={rows => { setJobs(rows ?? []); setJobsError(!rows); }} />
                 )}
-            </div>
         </div>
-    );
+    </PortalFrame>;
 }

@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
 import { useEffect, useState } from "react";
+import { Empty } from "./portal-frame";
+import { ListChecks } from "lucide-react";
 import { InterviewDetails } from "./interview-details";
 import { supabase } from "@/lib/supabase";
 import { useDriveClock } from "@/lib/use-drive-clock";
@@ -100,9 +102,10 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                 </section>
             )}
             {!applications ? <p role="alert" className="text-red-800">Application history could not load. Please refresh.</p>
-                : !applications.length ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
-                    No applications yet. Apply to a campus drive below to track your progress here.
-                </p> : (
+                : !applications.length ? <Empty title="No applications yet" icon={ListChecks}>
+                    Your progress, interview dates and results will appear here.
+                    <a href="#campus-drives">Explore drives →</a>
+                </Empty> : (
                     <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white shadow-sm" aria-live="polite">
                         {applications.map(app => {
                             const job = drives.get(app.job_id);

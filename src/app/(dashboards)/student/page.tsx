@@ -1,5 +1,10 @@
 "use client";
 
+import { PortalFrame, Empty } from "@/components/portal-frame";
+import { useFeedback, OfferConfirmation } from "@/components/portal-feedback";
+import { DashboardLoading } from "@/components/panel-loading";
+import { studentNav, useStudentSection, StudentHome, AgentBar } from "@/components/student-home";
+import { BriefcaseBusiness, PencilLine } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { OfferCard } from "@/components/offer-history";
 import { offerFields, type Offer } from "@/lib/placement-offers";
@@ -113,6 +118,7 @@ async function loadProfileGaps(): Promise<string[] | null> {
 }
 
 export default function StudentDashboard() {
+    const notify = useFeedback();
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
     const [profileLoadError, setProfileLoadError] = useState(false);
@@ -126,6 +132,7 @@ export default function StudentDashboard() {
     const [driveFilters, setDriveFilters] = useState(initialDriveFilters);
     const [driveLoadError, setDriveLoadError] = useState(false);
     const [profileGaps, setProfileGaps] = useState<string[] | null>(null);
+    const [decision, setDecision] = useState<{ id: string; accept: boolean } | null>(null);
     const [responding, setResponding] = useState(false);
     const [offerLoadError, setOfferLoadError] = useState(false);
 
@@ -285,6 +292,7 @@ export default function StudentDashboard() {
                     setSuspension(null);
                     setProfile(null);
                     setFetching(true);
+                    setDecision(null);
                     setIsEditing(false);
                     setTouched({});
                 }
@@ -308,7 +316,7 @@ export default function StudentDashboard() {
         setTouched({ fullName: true, phone: true, usn: true, cgpa: true, backlogs: true, tenth: true, twelfth: true });
 
         if (hasErrors) {
-            alert("Please fix the highlighted errors before saving.");
+            notify("Please fix the highlighted errors before saving.");
             return;
         }
 
@@ -316,7 +324,7 @@ export default function StudentDashboard() {
         const form = new FormData(e.currentTarget);
         const expected = String(form.get("expected_graduation_year") ?? "").trim();
         if (!profile?.graduation_year && !/^20\d{2}$/.test(expected)) {
-            alert("Enter the four-digit year you expect to graduate, for example 2027.");
+            notify("Enter the four-digit year you expect to graduate, for example 2027.");
             return;
         }
         const uploaded: Partial<Record<DocumentField, string>> = {};
@@ -364,10 +372,12 @@ export default function StudentDashboard() {
             await discardUnusedUploads(replaced);
             await fetchStudentData();
             setIsEditing(false);
+            window.scrollTo(0, 0);
             setTouched({});
+            notify("Your profile has been saved.", "success");
         } catch (error) {
             await discardUnusedUploads(Object.values(uploaded));
-            alert(error instanceof Error ? error.message : "Profile save failed. Please retry.");
+            notify(error instanceof Error ? error.message : "Profile save failed. Please retry.");
             return;
         } finally {
             setLoading(false);
@@ -379,10 +389,10 @@ export default function StudentDashboard() {
         const clickedAt = Date.now();
         if (!acceptsApplications(job, clickedAt)) {
             setNow(clickedAt);
-            return alert("Applications closed");
+            return notify("Applications closed");
         }
         const blockReason = applicationBlockReason(profile, job, profileGaps);
-        if (blockReason) return alert(blockReason);
+        if (blockReason) return notify(blockReason);
 
         const { data: applyData, error: applyError } = await supabase.from("applications").insert({
             job_id: job.id,
@@ -393,47 +403,44 @@ export default function StudentDashboard() {
         if (applyError?.code === "PRA01" || applyError?.code === "PRA02") return "review";
         if (applyError?.code === "23505") {
             await refreshActivity(profile.id);
-            alert("You have already applied to this drive.");
+            notify("You have already applied to this drive.");
         } else if (applyError?.code === "PJD01") {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, is_active: false } : drive));
-            alert("Applications closed");
+            notify("Applications closed");
         } else if (applyError?.code === "PLO01" || applyError?.code === "PSU01") {
             await fetchStudentData();
-            alert(applyError.message);
+            notify(applyError.message);
         } else if (applyError?.code === "PPC01") {
             await fetchStudentData();
-            alert("Your profile changed. Review the missing items before applying.");
+            notify("Your profile changed. Review the missing items before applying.");
         } else if (applyError?.code === "PJV01") {
             await fetchStudentData();
-            alert("Your academic details need TPO verification before you can apply.");
+            notify("Your academic details need TPO verification before you can apply.");
         } else if (applyError?.code === "PJE01") {
             await fetchStudentData();
-            alert("Your saved profile does not meet this drive’s current requirements. The dashboard has been refreshed.");
+            notify("Your saved profile does not meet this drive’s current requirements. The dashboard has been refreshed.");
         } else if (applyError) {
-            alert("Failed to apply: " + applyError.message);
+            notify("Failed to apply: " + applyError.message);
         } else if (applyData) {
             setJobs(current => current.map(drive => drive.id === job.id ? { ...drive, application_status: "applied" } : drive));
             void refreshActivity(profile.id);
-            alert(applyData.match_score == null ? "Applied successfully. Match unavailable." : "Applied successfully!");
+            notify(applyData.match_score == null ? "Applied successfully. Match unavailable." : "Applied successfully!", "success");
         }
     };
 
     const handleOfferResponse = async (offerId: string, accept: boolean) => {
         if (responding) return;
-        const decision = accept
-            ? "Accept this offer? This permanently closes applications for all other drives, including higher tiers."
-            : "Decline this offer? This decision is final. You can then apply to eligible drives again.";
-        if (!window.confirm(decision)) return;
+        setDecision(null);
         setResponding(true);
         try {
             const { error } = await supabase.rpc("respond_to_placement_offer", {
                 p_offer_id: offerId, p_accept: accept,
             });
             await fetchStudentData();
-            if (error) return alert(error.message);
-            alert(accept ? "Offer accepted. Your placement is confirmed." : "Offer declined. The offer lock has been released.");
+            if (error) return notify(error.message);
+            notify(accept ? "Offer accepted. Your placement is confirmed." : "Offer declined. The offer lock has been released.", "success");
         } catch {
-            alert("Could not confirm the decision. Refresh your offers to check the result.");
+            notify("Could not confirm the decision. Refresh your offers to check the result.");
         } finally {
             setResponding(false);
         }
@@ -444,7 +451,8 @@ export default function StudentDashboard() {
     const inputOk = `${inputBase} border-gray-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500`;
     const inputErr = `${inputBase} border-red-400 bg-red-50 focus:border-red-500 focus:ring-1 focus:ring-red-500`;
 
-    if (fetching) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading Portal...</div>;
+    const section = useStudentSection(!!profile && !isEditing && !fetching);
+    if (fetching) return <DashboardLoading/>;
 
     if (profileLoadError) return (
         <div role="alert" className="mx-auto my-16 max-w-md rounded-xl border bg-white p-6 text-slate-900">
@@ -454,29 +462,27 @@ export default function StudentDashboard() {
 
     // --- VIEW 1: ACTIVE DASHBOARD ---
     if (profile && !isEditing) {
-        return (
-            <div className="min-h-screen bg-slate-50 px-4 py-6 md:p-8">
-                <div className="max-w-6xl mx-auto space-y-8">
-
-                    <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
-                        <div>
-                            <div className="flex items-center gap-3">
-                                <h1 className="text-3xl font-bold text-gray-900">Student Portal</h1>
-                                {profile.is_placed && <span className="bg-green-100 text-green-800 text-xs font-bold px-3 py-1 rounded-full">🎉 Placed ({profile.current_offer_tier})</span>}
-                            </div>
-                            <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
-                        </div>
-                        <div className="flex w-full flex-wrap gap-2 xl:w-auto">
-                            <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
-                            <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
-                                onRevealDrive={() => setDriveFilters(initialDriveFilters)} />
-                            <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>
-                            <a href="#placement-support" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Placement support</a>
-                            <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">Edit Profile</button>
-                            <button onClick={handleLogout} className="px-4 py-2.5 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
-                        </div>
-                    </div>
-
+        const edit = () => {
+            setIsEditing(true);
+            window.scrollTo(0, 0);
+        };
+        const drives = (id?: string, eligible=false) => {
+            setDriveFilters({...initialDriveFilters,status:eligible?"eligible":"all"});
+            window.location.assign(id ? "#drive-"+id : "#campus-drives");
+        };
+        return <PortalFrame agentDock role="Student Portal" name={profile.full_name} detail={profile.usn}
+            active={section} items={studentNav} select={key=>{ window.location.assign("#"+key); }} logout={handleLogout}
+            actions={<>
+                <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
+                <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
+                    onRevealDrive={() => setDriveFilters(initialDriveFilters)} />
+            </>}>
+            <div className="rv-page rv-student">
+                {decision && <OfferConfirmation accept={decision.accept}
+                    cancel={() => setDecision(null)}
+                    confirm={() => void handleOfferResponse(decision.id, decision.accept)} />}
+                {section==="overview" && <StudentHome profile={profile} jobs={jobs} now={now} gaps={profileGaps} failure={driveLoadError}
+                    applications={applications} offerCount={offerLoadError?null:offers.length} edit={edit} drives={drives}/>}
                     {profile.is_blacklisted && <section aria-label="Placement suspension" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
                         <h2 className="text-lg font-bold">Placement eligibility suspended</h2>
                         {suspension && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{suspension.reason}</p>}
@@ -491,14 +497,18 @@ export default function StudentDashboard() {
                     {profile.has_pending_offer && (
                         <p className="rounded-lg bg-amber-50 p-4 text-amber-950">New applications are paused while your offer is pending. Declining or letting the deadline pass releases the lock. Accepting closes all further applications, including higher tiers.</p>
                     )}
+                {(section==="my-applications"||section==="overview") && <>
                     {offers.length > 0 && (
                         <section id="official-offers" aria-label="Offer history" className="space-y-4">
                             <h2 className="text-xl font-bold text-gray-900">Official job offers</h2>
                             {offers.map(offer => <OfferCard key={offer.id} offer={offer} now={now}
-                                responding={responding} onRespond={handleOfferResponse} />)}
+                                responding={responding} onRespond={(id, accept) => setDecision({ id, accept })} />)}
                         </section>
                     )}
-
+                </>}
+                {section==="profile" && <>
+                    <div className="rv-page-title"><div><h2>My profile</h2><p>{profile.full_name} · {profile.usn}</p></div>
+                    <button type="button" className="rv-primary" onClick={edit}><PencilLine size={16}/> Edit Profile</button></div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
                             <div>
@@ -549,18 +559,20 @@ export default function StudentDashboard() {
                             </div>
                         </div>
                     </div>
-
-                    <StudentSupport key={"support-" + profile.id} studentId={profile.id} jobs={jobs}
-                        profileSkills={profile.extracted_skills_text ?? ""} edit={() => setIsEditing(true)}
-                        reveal={() => setDriveFilters(initialDriveFilters)} />
-
-                    <CareerGuidance key={"career-" + profile.id} studentId={profile.id} editProfile={() => setIsEditing(true)} />
-
                     <ProfessionalSummary value={profile.professional} onEdit={() => {
                         setIsEditing(true);
                         requestAnimationFrame(() => document.getElementById("professional-details")?.scrollIntoView());
                     }} />
-
+                </>}
+                {section==="placement-support" && (
+                    <StudentSupport key={"support-" + profile.id} studentId={profile.id} jobs={jobs}
+                        profileSkills={profile.extracted_skills_text ?? ""} edit={edit}
+                        reveal={() => setDriveFilters(initialDriveFilters)} />
+                )}
+                {section==="career" && (
+                    <CareerGuidance key={"career-" + profile.id} studentId={profile.id} editProfile={edit} />
+                )}
+                {(section==="profile"||section==="campus-drives"|| (section==="overview" && (profileGaps===null || profileGaps.length>0 || !profile.academic_verified_at))) && <>
                     {profileGaps === null ? (
                         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
                             We couldn’t check your profile. Applications are paused.{" "}
@@ -570,7 +582,7 @@ export default function StudentDashboard() {
                         <section aria-labelledby="application-checklist" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <h2 id="application-checklist" className="text-lg font-bold">Complete your profile to apply</h2>
-                                <button type="button" onClick={() => setIsEditing(true)}
+                                <button type="button" onClick={edit}
                                     className="rounded-lg bg-amber-950 px-4 py-2 text-sm font-semibold text-white">Update profile</button>
                             </div>
                             <p className="mt-1 text-sm">Add or correct these items. You can still browse drives and track existing applications.</p>
@@ -581,42 +593,45 @@ export default function StudentDashboard() {
                                 <p className="mt-3 text-sm">For your résumé, upload a PDF or choose <strong>Generate résumé</strong> under Private documents and save it for applications.</p>
                             )}
                         </section>
-                    ) : (
+                    ) : (section === "profile" || !profile.academic_verified_at) && (
                         <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
                             Academic details and all four PDFs are on file. {profile.academic_verified_at
-                                ? "Check each drive’s eligibility criteria below."
+                                ? "Check the eligibility criteria under Campus Drives."
                                 : "TPO verification is still required before you can apply."}
                         </p>
                     )}
-
+                </>}
+                <div hidden={section!=="my-applications"} className="rv-apps">
                     <MyApplications key={profile.id} studentId={profile.id} applications={applications} feedback={feedback}
                         jobs={jobs} refresh={refreshActivity} />
-
+                </div>
+                {section==="campus-drives" && <>
                     {driveLoadError ? (
                         <p role="alert" className="rounded-xl border border-red-200 bg-white p-5 text-red-700">
                             Campus drives could not load. <button className="font-semibold underline" onClick={fetchStudentData}>Retry</button>
                         </p>
                     ) : jobs.length === 0 ? (
-                        <div className="rounded-xl border bg-white p-8 text-center text-gray-600">No campus drives are available to you yet.</div>
+                    <Empty icon={BriefcaseBusiness} title="No campus drives yet">New drives will appear here when the placement office publishes them.</Empty>
                     ) : (
                         <CampusDrives key={"drives-" + profile.id} jobs={jobs} profile={profile} gaps={profileGaps} now={now}
-                            filters={driveFilters} onChange={setDriveFilters} onApply={handleApply} onEditProfile={() => setIsEditing(true)} />
+                            filters={driveFilters} onChange={setDriveFilters} onApply={handleApply} onEditProfile={edit} />
                     )}
-                </div>
+                </>}
             </div>
-        );
+            <AgentBar key={profile.id} profile={profile} jobs={jobs} applications={applications} edit={edit}/>
+        </PortalFrame>;
     }
 
     // --- VIEW 2: PROFILE FORM (with validation) ---
     return (
-        <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+        <div className="rv-setup min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl p-4 sm:p-8 border border-gray-100">
                 <div className="text-center mb-8 flex justify-between items-center pb-4 border-b">
                     <div>
                         <h2 className="text-2xl font-bold text-gray-900">{profile ? "Update Your Profile" : "Complete Your Profile"}</h2>
                         <p className="text-gray-500 mt-1 text-left text-sm">Your TPO verifies your CGPA, active backlogs and branch against your college record. Changing these details or your USN requires a new review.</p>
                     </div>
-                    {profile && <button onClick={() => { setIsEditing(false); setTouched({}); void fetchStudentData(); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
+                    {profile && <button onClick={() => { setIsEditing(false); window.scrollTo(0, 0); setTouched({}); void fetchStudentData(); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
                 </div>
 
                 <form onSubmit={handleSaveProfile} className="space-y-8" noValidate>

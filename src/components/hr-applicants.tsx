@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { useRef, useState, useId } from "react";
 import { supabase } from "@/lib/supabase";
 import { branchOf, canDecide, filterApplicants, filterError, initialApplicantFilters, selectedApplicants,
     type ApplicantFilters, type Application, type BulkDecision } from "@/lib/applicant-search";
@@ -83,6 +84,8 @@ function ApplicantStage({ app, approved, changeStage, schedule }: Pick<Props, "a
 export function HRApplicants({ job, applicants, approved, reload, changeStage, schedule }: Props) {
     const [evaluating, setEvaluating] = useState<Application | null>(null);
     const [board, setBoard] = useState(false);
+    const filtersId = useId();
+    const [expanded, setExpanded] = useState(false);
     const [showFilters, setShowFilters] = useState(false);
     const [filters, setFilters] = useState(initialApplicantFilters);
     const [discovery, setDiscovery] = useState<DiscoveryState>(null);
@@ -176,7 +179,7 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                                 </svg>{label}
                             </button>)}
                         </div>
-                        {board && <button type="button" className="font-semibold" aria-expanded={showFilters}
+                        {board && <button type="button" className="font-semibold hidden md:block" aria-expanded={showFilters}
                             onClick={() => setShowFilters(value => !value)}>
                             {showFilters ? "Hide filters" : "Filters"}{Object.values(filters).some(Boolean) && " · Active"}
                         </button>}
@@ -187,40 +190,48 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                     {approved && <ApplicantExport job={job} rows={visible} total={applicants.length} filters={filters}
                         disabled={saving || !!batch || !!problem} />}
                 </div>
-                {approved && applicants.length > 0 && <CandidateDiscovery key={resetKey} job={job} roster={roster} search={active}
-                    onChange={next => { setDiscovery(next); filter({}); }} />}
-                <div className={(board && !showFilters ? "hidden" : "grid") + " grid-cols-2 gap-4 font-medium sm:grid-cols-6"}>
-                    <label className="col-span-2">Search
-                        <input type="search" className={field} placeholder="Name, USN or skill" value={filters.query} onChange={e => filter({ query: e.target.value })} />
-                    </label>
-                    <label className="col-span-2">Branch
-                        <select className={field} value={filters.branch} onChange={e => filter({ branch: e.target.value })}>
-                            <option value="">All branches</option>
-                            {branches.map(branch => <option value={branch} key={branch}>{branch}</option>)}
-                        </select>
-                    </label>
-                    <label className="col-span-2">Filter by stage
-                        <select className={field} value={filters.stage} onChange={e => filter({ stage: e.target.value })}>
-                            <option value="">All stages</option>
-                            {Object.entries(stageNames).map(([stage, name]) => <option value={stage} key={stage}>{stage === "rejected" ? "Rejected" : name}</option>)}
-                        </select>
-                    </label>
-                    <label className="col-span-2">Skills
-                        <input className={field} placeholder="React, SQL" value={filters.skills} onChange={e => filter({ skills: e.target.value })} />
-                        <span className="mt-1.5 block text-xs font-normal text-slate-500">All listed skills must match. Separate with commas.</span>
-                    </label>
-                    <label className="sm:col-span-2">Min CGPA
-                        <input className={field} inputMode="decimal" placeholder="0 – 10" value={filters.cgpa} onChange={e => filter({ cgpa: e.target.value })} />
-                    </label>
-                    <div className="sm:col-span-2">
-                        <label>Min AI match (%)
-                            <input className={field + " disabled:bg-slate-100"} inputMode="decimal" placeholder="0 – 100" value={filters.match}
-                                disabled={filters.unscored} onChange={e => filter({ match: e.target.value })} />
+                <button type="button" className="rv-filter-toggle" aria-expanded={expanded}
+                    aria-controls={filtersId} onClick={() => setExpanded(value => !value)}>
+                    <SlidersHorizontal size={16} aria-hidden />
+                    {expanded ? "Hide search & filters" : approved && applicants.length ? "Filters & AI discovery" : "Search & filters"}
+                    {(active || Object.values(filters).some(Boolean)) && " · Active"}
+                </button>
+                <div id={filtersId} className={"space-y-4" + (expanded ? "" : " rv-collapse")}>
+                    {approved && applicants.length > 0 && <CandidateDiscovery key={resetKey} job={job} roster={roster} search={active}
+                        onChange={next => { setDiscovery(next); filter({}); }} />}
+                    <div className={(board && !showFilters ? "grid md:hidden" : "grid") + " grid-cols-2 gap-4 font-medium sm:grid-cols-6"}>
+                        <label className="col-span-2">Search
+                            <input type="search" className={field} placeholder="Name, USN or skill" value={filters.query} onChange={e => filter({ query: e.target.value })} />
                         </label>
-                        <label className="mt-2 flex items-center gap-2 text-xs font-normal">
-                            <input type="checkbox" className={checkbox} checked={filters.unscored} onChange={e => filter({ unscored: e.target.checked, match: "" })} />
-                            Unscored only
+                        <label className="col-span-2">Branch
+                            <select className={field} value={filters.branch} onChange={e => filter({ branch: e.target.value })}>
+                                <option value="">All branches</option>
+                                {branches.map(branch => <option value={branch} key={branch}>{branch}</option>)}
+                            </select>
                         </label>
+                        <label className="col-span-2">Filter by stage
+                            <select className={field} value={filters.stage} onChange={e => filter({ stage: e.target.value })}>
+                                <option value="">All stages</option>
+                                {Object.entries(stageNames).map(([stage, name]) => <option value={stage} key={stage}>{stage === "rejected" ? "Rejected" : name}</option>)}
+                            </select>
+                        </label>
+                        <label className="col-span-2">Skills
+                            <input className={field} placeholder="React, SQL" value={filters.skills} onChange={e => filter({ skills: e.target.value })} />
+                            <span className="mt-1.5 block text-xs font-normal text-slate-500">All listed skills must match. Separate with commas.</span>
+                        </label>
+                        <label className="sm:col-span-2">Min CGPA
+                            <input className={field} inputMode="decimal" placeholder="0 – 10" value={filters.cgpa} onChange={e => filter({ cgpa: e.target.value })} />
+                        </label>
+                        <div className="sm:col-span-2">
+                            <label>Min AI match (%)
+                                <input className={field + " disabled:bg-slate-100"} inputMode="decimal" placeholder="0 – 100" value={filters.match}
+                                    disabled={filters.unscored} onChange={e => filter({ match: e.target.value })} />
+                            </label>
+                            <label className="mt-2 flex items-center gap-2 text-xs font-normal">
+                                <input type="checkbox" className={checkbox} checked={filters.unscored} onChange={e => filter({ unscored: e.target.checked, match: "" })} />
+                                Unscored only
+                            </label>
+                        </div>
                     </div>
                 </div>
                 {problem && <p role="alert" className="text-red-800">{problem}</p>}

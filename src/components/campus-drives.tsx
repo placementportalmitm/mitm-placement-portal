@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidersHorizontal } from "lucide-react";
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
 import { useId, useState } from "react";
@@ -60,6 +61,8 @@ export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onAp
     const studying = jobs.find(job => job.id === studyJob);
     const [resumeJob, setResumeJob] = useState<string | null>(null);
     const reviewing = jobs.find(job => job.id === resumeJob);
+    const [expanded, setExpanded] = useState(false);
+    const filtersId = useId();
     const locationsId = useId();
     const rangeId = useId();
     const change = (patch: Partial<DriveFilters>) => onChange({ ...filters, ...patch });
@@ -115,7 +118,13 @@ export function CampusDrives({ jobs, profile, gaps, now, filters, onChange, onAp
                         </select>
                     </label>
                 </div>
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.25fr_1.5fr_1fr_1fr]">
+                <button type="button" className="rv-filter-toggle" aria-expanded={expanded}
+                    aria-controls={filtersId} onClick={() => setExpanded(value => !value)}>
+                    <SlidersHorizontal size={16} aria-hidden />
+                    {expanded ? "Hide filters" : "Eligibility, location & package"}
+                    {(filters.status !== "all" || filters.location || filters.minimum || filters.maximum) && " · Active"}
+                </button>
+                <div id={filtersId} className={"grid grid-cols-2 gap-3 lg:grid-cols-[1.25fr_1.5fr_1fr_1fr]" + (expanded ? "" : " rv-collapse")}>
                     <label className={label + " col-span-2 sm:col-span-1"}>Eligibility &amp; status
                         <select value={filters.status} onChange={e => change({ status: e.target.value as DriveFilters["status"] })} className={input}>
                             <option value="all">All statuses</option>

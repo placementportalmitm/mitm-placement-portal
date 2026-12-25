@@ -94,11 +94,12 @@ export function ApplyWithRules({ drive, className, onApply }: Props) {
                     {policy && <p className="text-xs text-slate-600">Your application will include these rules (version {policy.version}) and the time you accepted them.</p>}
                 </div>
                 <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 px-5 py-4 sm:px-6">
+                    {policy && <progress className="rv-progress" aria-label="Rules confirmed" max={policy.rules.length} value={checked.size}/>}
                     {policy && <span role="status" className="mr-auto text-xs font-semibold text-slate-600">{checked.size} of {policy.rules.length} confirmed</span>}
                     <button type="button" className="px-2 py-2 font-semibold text-slate-700" disabled={submitting} onClick={() => dialog.current?.close()}>Cancel</button>
-                    <button type="submit" disabled={!acceptance || submitting}
+                    <button type="submit" aria-busy={submitting} disabled={!acceptance || submitting}
                         className="rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600">
-                        {submitting ? "Submitting…" : "Accept and apply"}
+                        {submitting ? <><span className="rv-spinner mr-2 align-middle"/>Submitting…</> : "Accept and apply"}
                     </button>
                 </footer>
             </form>

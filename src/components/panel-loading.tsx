@@ -1,3 +1,16 @@
+import { Brand } from "./brand";
+
 export function PanelLoading() {
-    return <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">Loading section…</p>;
+    return <Skeleton/>;
+}
+
+export function Skeleton({ message = "Loading section" }: {message?: string}) {
+    return <div className="rv-loading" role="status">
+        <p><span className="rv-spinner" />{message}…</p>
+        <div aria-hidden="true" className="rv-skeleton"><i/><i/><i/><i/><i/><i/><i/></div>
+    </div>;
+}
+
+export function DashboardLoading() {
+    return <div className="rv-boot"><Brand/><Skeleton message="Opening your dashboard"/></div>;
 }

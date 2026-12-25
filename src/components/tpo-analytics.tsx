@@ -1,3 +1,4 @@
+import { BreakdownChart } from "./breakdown-chart";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { formatStageTime } from "@/lib/application-history";
@@ -76,6 +77,7 @@ function OfferTrends({ report }: { report: AnalyticsView }) {
                     {" · "}<strong className="text-rose-700">{asPercent(o.decline)} declined</strong>
                 </> : "No student decisions yet"}</p>
             </div>
+            {o.issued > 0 ? <BreakdownChart unit="Offers" items={outcomes.map(key=>({label:key[0].toUpperCase()+key.slice(1),count:o[key]}))}/> :
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {outcomes.map(key => (
                     <div key={key} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
@@ -84,7 +86,7 @@ function OfferTrends({ report }: { report: AnalyticsView }) {
                         <strong className="text-lg text-slate-950">{o[key]}</strong>
                     </div>
                 ))}
-            </div>
+            </div>}
             <div className="mt-5 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">

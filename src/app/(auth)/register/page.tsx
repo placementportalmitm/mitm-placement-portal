@@ -4,6 +4,8 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { Credentials } from "@/components/credentials";
 
 export default function Register() {
     const [email, setEmail] = useState("");
@@ -49,7 +51,7 @@ export default function Register() {
 
                 {confirmationSent ? (
                     <p role="status" className="text-sm text-gray-700">Check your email for a confirmation link, then log in.</p>
-                ) : <form onSubmit={handleRegister} className="space-y-5">
+                ) : <form aria-busy={loading} onSubmit={handleRegister} className="space-y-5">
                     <fieldset>
                         <legend className="mb-2 text-sm font-semibold">Account type</legend>
                         <div className="flex items-center gap-5">
@@ -64,19 +66,12 @@ export default function Register() {
                         </div>
                     </fieldset>
 
-                    <div>
-                        <label className="mb-2 block text-sm font-semibold" htmlFor="email">Email address</label>
-                        <input id="email" name="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="username" className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-950 placeholder-slate-500 focus:border-indigo-600" />
-                    </div>
-                    <div>
-                        <label className="mb-2 block text-sm font-semibold" htmlFor="password">Password</label>
-                        <input id="password" name="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 6 characters)" autoComplete="new-password" className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-950 placeholder-slate-500 focus:border-indigo-600" />
-                    </div>
+                    <Credentials email={email} setEmail={setEmail} password={password} setPassword={setPassword} register/>
 
                     {error && <div role="alert" className="text-sm text-red-600 font-medium">{error}</div>}
 
                     <button type="submit" disabled={loading} className="w-full rounded-lg bg-indigo-700 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60">
-                        {loading ? "Registering..." : "Register"}
+                        {loading ? <><span className="rv-spinner"/>Registering...</> : <>Register <ArrowRight size={18}/></>}
                     </button>
                 </form>}
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { noAnswer, policyQuestion, privacyHint, relatedOnly, type PolicyReply } from "@/lib/policy-assistant";
@@ -113,8 +114,8 @@ export function AskRecruvia(props: Props) {
     }
 
     return <>
-        <button type="button" className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100"
-            aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>Ask Recruvia</button>
+        <button type="button" className="rv-ask" aria-label="Ask Recruvia"
+            aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}><Sparkles size={17}/><span>Ask Recruvia</span></button>
         <dialog ref={dialog} aria-label="Ask Recruvia" onClose={clear}
             className="m-auto w-[min(94vw,39rem)] overflow-hidden rounded-2xl bg-white text-sm text-slate-800 shadow-xl backdrop:bg-slate-950/50">
             <div className="flex max-h-[90dvh] flex-col">

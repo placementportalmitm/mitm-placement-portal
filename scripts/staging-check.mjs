@@ -1,4 +1,5 @@
 // Run against a freshly seeded demo with the local staging server on 3217.
+import { layoutTests } from "./staging-layout.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,7 +12,10 @@ const origin = "http://127.0.0.1:3217";
 const project = "anonuecqvezwckbrriap.supabase.co";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const btn = (p, name) => p.getByRole("button",{name,exact:true});
-const screen = async (p, name) => p.screenshot({path:dir + name + ".png", animations:"disabled"});
+const screen = async (p, name) => {
+    await p.evaluate(()=>document.fonts.ready);
+    await p.screenshot({path:dir + name + ".png", animations:"disabled"});
+};
 const errors = [];
 async function mobile(p, file) {
     await p.setViewportSize({width:390,height:844});
@@ -68,14 +72,18 @@ try {
     const [t,s,h]=await Promise.all([login("officer","tpo"),login("ready","student"),login("north","hr")]);
     await s.goto(origin+"/tpo");
     await s.waitForURL(origin+"/student");
-    await s.locator("#placement-support").waitFor();
+    await btn(s,"Explore drives").waitFor();
+    await screen(s,"student-home");
     await mobile(s,"student-mobile");
     await btn(t,"Placement support").waitFor();
+    await screen(t,"officer-home");
     await mobile(t,"officer-mobile");
     await btn(h,"View Applicants →").waitFor();
+    await screen(h,"recruiter-home");
     await mobile(h,"recruiter-mobile");
     console.log("Registration roles, student redirect and mobile dashboards passed");
-    await btn(h,"View Applicants →").click();
+    await layoutTests(s,h,t,screen);
+    await btn(s,"Overview").click();
     await h.getByText("Demo interview",{exact:true}).first().waitFor();
     await h.getByText("Demo offer",{exact:true}).first().waitFor();
     assert.equal(await btn(h,"Placement support").count(),0);
@@ -91,6 +99,7 @@ try {
     await btn(dialog,"Close").click();
     console.log("TPO review found one incorrect mark and two matching marks");
     await btn(t,"Placement support").click();
+    await btn(s,"Placement support").click();
     const panel=s.locator("#placement-support");
     await panel.getByText("Get help with a missing skill").click();
     await panel.getByRole("combobox").first().selectOption({label:"North Labs Demo · Analyst"});
@@ -143,6 +152,13 @@ try {
     await btn(offer,"Accept").waitFor();
     assert.equal(await btn(offer,"Apply Now").count(),0);
     await screen(offer,"offer-hold");
+    for (const action of ["Accept","Decline"]) {
+        await btn(offer,action).click();
+        const decision=offer.getByRole("dialog",{name:action+" this offer?"});
+        await btn(decision,"Cancel").click();
+        await decision.waitFor({state:"hidden"});
+        await btn(offer,action).waitFor();
+    }
     console.log("Offer response options and application hold passed");
     assert.deepEqual(errors,[]);
     console.log("Mobile support and five-student placement PDF/Excel reconciliation passed");

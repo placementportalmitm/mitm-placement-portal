@@ -1,0 +1,75 @@
+.rv-access {
+    min-height:100dvh;
+    display:grid;
+    place-items:center;
+    padding:clamp(18px,4.5vw,84px);
+    background:radial-gradient(ellipse at 10% 0%,#dce9ff,transparent 64%),
+               radial-gradient(ellipse at 95% 100%,#dcdcff,transparent 56%), #f4f7ff;
+}
+.rv-access-inner {
+    width:min(1140px,100%); display:grid; grid-template-columns:1.03fr 1fr;
+    min-height:min(760px,85dvh); background:#fff; border-radius:40px;
+    padding:13px; box-shadow:0 28px 88px -37px #2c359944, 0 3px 14px #25219006;
+}
+.rv-poster {
+    position:relative; isolation:isolate; overflow:hidden; border-radius:30px; color:white;
+    display:flex; flex-direction:column; align-items:flex-start;
+    padding:clamp(30px,3.6vw,60px);
+    background:radial-gradient(ellipse at 110% 58%,#5adfdc 0%,#778eff 31%,transparent 61%),
+               radial-gradient(ellipse at 0 76%, #5269ff, transparent 56%), linear-gradient(145deg,#211879,#4233d2 53%,#3929a8);
+}
+.rv-poster .rv-brand {color:white;font-size:28px;letter-spacing:-1.5px}
+.rv-poster .rv-brand>span {box-shadow:0 0 0 1px #ffffff45; border-radius:12px}
+.rv-poster-title {margin-top:clamp(44px,7.5vh,88px);letter-spacing:-.04em;line-height:1.04;font-size:clamp(44px,5vw,76px);font-weight:660;z-index:1}
+.rv-poster-title em {color:#a0fff1;font-style:normal}
+.rv-poster-art {
+    flex:1; width:100%; min-height:225px; position:relative; pointer-events:none;
+}
+.rv-poster-art::before {
+    content:"";position:absolute;inset:-12% -29% -40% -52%;
+    background:url('/flight.svg') no-repeat 86% center/cover;
+    animation:rv-fly 1s var(--rv-ease) both;
+    mask-image:linear-gradient(180deg,transparent,#000 12%,#000 65%,transparent 94%);
+}
+.rv-poster footer {position:relative;display:flex;align-items:center;gap:12px;font-size:14px;margin-top:30px}
+.rv-poster footer span {display:block;font-size:12px;color:#e0e6ff;margin-top:2px}
+.rv-login {display:grid;place-items:center;padding:clamp(26px,4vw,72px)}
+.rv-login main {animation:rv-in .35s var(--rv-ease);width:100%;max-width:385px}
+.rv-login h1 {font-size:clamp(30px,2.7vw,40px);letter-spacing:-.04em;line-height:1.14;font-weight:680;color:var(--foreground)}
+.rv-login h1+p {font-size:15px;line-height:1.5;color:var(--rv-muted)}
+.rv-login form label,.rv-login legend {display:block;font-weight:580;font-size:14px;margin-bottom:8px}
+.rv-login form input:not([type=radio]) {width:100%;font-size:15px;min-height:50px;border-radius:14px;border:1px solid #dce1ee;padding:0 14px;background:#fafbfe;transition:.18s}
+.rv-login form input:not([type=radio]):focus {background:white;outline:0;border-color:#6558f6;box-shadow:0 0 0 4px #574bfb16}
+.rv-login input::placeholder {color:#737d95}
+.rv-field {position:relative}
+.rv-field>svg {left:16px;top:50%;position:absolute;color:#7e87a2;transform:translateY(-50%);pointer-events:none}
+.rv-field:focus-within>svg {color:var(--rv-blue)}
+.rv-login .rv-field input:not([type=radio]) {padding-inline:46px}
+.rv-field>button {position:absolute;right:3px;top:3px;bottom:3px;display:grid;width:44px;place-items:center;border-radius:12px;color:#525e7c}
+.rv-field>button:hover {background:#eeefff}
+.rv-login form>button,.rv-primary {
+    display:inline-flex;align-items:center;justify-content:center;gap:9px;
+    font-weight:610;font-size:14px;color:#fff;background:linear-gradient(115deg,#584ff1,#4037dc);
+    border-radius:13px;min-height:43px;padding:11px 18px;box-shadow:0 4px 12px -5px #3f3cda66;
+}
+.rv-login form>button {width:100%;min-height:51px;font-size:15px;border-radius:15px}
+.rv-login form>button:hover,.rv-primary:hover {filter:brightness(1.08);box-shadow:0 8px 21px -7px #3f3cda63}
+.rv-login a{color:#453bd7;font-weight:620}
+.rv-login a:hover{text-decoration:underline}
+.rv-login fieldset>div {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rv-login fieldset label {display:flex;align-items:center;gap:8px;border:1px solid #e0e3ed;border-radius:13px;padding:10px;margin:0;font-size:13px}
+.rv-login fieldset label:has(:checked){color:var(--rv-blue);border-color:#8983ff;background:#f1f2ff}
+.rv-auth-load{display:flex;gap:10px;align-items:center;color:var(--rv-blue)}
+@media(max-width:780px){
+    .rv-access {padding:0;background:#fff;display:block}
+    .rv-access-inner {display:block;padding:0;box-shadow:none}
+    .rv-poster {border-radius:0 0 30px 30px;min-height:189px;padding:26px 7%}
+    .rv-poster .rv-brand {font-size:22px}
+    .rv-poster-title {font-size:clamp(28px,8.4vw,36px);margin-top:23px}
+    .rv-poster-art {position:absolute;inset:0;min-height:0}
+    .rv-poster-art::before {inset:26% -2% -7% 39%;background-size:auto 100%;background-position:80% 50%;mask-image:linear-gradient(90deg,transparent,#000 34%)}
+    .rv-poster footer {position:absolute;top:34px;right:6%;margin:0;font-size:12px}
+    .rv-poster footer span,.rv-poster footer svg {display:none}
+    .rv-login {padding:35px 7% 45px}
+    .rv-login form input:not([type=radio]) {font-size:16px}
+}
