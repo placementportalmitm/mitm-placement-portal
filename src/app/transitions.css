@@ -1,0 +1,112 @@
+/* Launch, shared navigation, and feedback. Keep the resting layout motion-free. */
+.rv-boot {
+    min-height:100dvh;
+    display:grid;
+    place-items:center;
+    padding:32px 12px 10vh;
+    background:radial-gradient(ellipse at 46% 38%,#fff3de,transparent 45%),
+               radial-gradient(ellipse at 28% 25%,#ffeddb,transparent 42%),
+               radial-gradient(ellipse at 78% 90%,#e8e6ff,transparent 48%),#fffbf4;
+}
+.rv-launch {display:flex;flex-direction:column;align-items:center;text-align:center}
+.rv-launch .rv-brand {width:clamp(215px,62vw,275px);margin-bottom:25px}
+.rv-flight {position:relative;width:216px;height:216px;display:grid;place-items:center;margin-bottom:28px}
+.rv-flight svg {filter:drop-shadow(0 13px 12px #df4d1840);z-index:1}
+.rv-orbit {position:absolute;inset:0;border-radius:50%;border:1px solid #f69c553d}
+.rv-orbit-inner {inset:21px;border:2px solid #ffffffcb;box-shadow:0 8px 30px #778afa1f,inset 0 0 25px white;background:linear-gradient(145deg,#ffffffbf,#ffdac28c)}
+.rv-orbit i {position:absolute;display:block;width:13px;height:13px;border-radius:50%;background:#5448ef;left:50%;top:0;transform:translate(-50%,-50%);box-shadow:0 0 0 5px #695dff13}
+.rv-orbit i+i {top:100%;background:#948aff;width:8px;height:8px}
+.rv-orbit-inner i {top:50%;left:0;background:#ff7428;box-shadow:0 0 0 5px #ff74281f}
+.rv-glint {position:absolute;right:7px;bottom:22px;background:#f4aa42;width:20px;height:23px;clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%)}
+.rv-glint:last-child {top:13px;left:21px;background:#6861fb;width:15px;height:17px}
+.rv-pulse {display:inline-flex;align-items:center;gap:6px;vertical-align:middle}
+.rv-pulse i {display:block;background:#4940ec;border-radius:50%;width:8px;height:8px}
+.rv-pulse i:nth-child(2) {background:#7d6afa}
+.rv-pulse i:nth-child(3) {background:#ff9a3c}
+.rv-pulse i:nth-child(4) {background:#ff550c}
+
+/* A single, interruptible accent slides behind the active control. */
+.rv-rail nav,.rv-tabs {position:relative}
+.rv-glide {position:absolute;top:0;left:0;pointer-events:none;display:block;border-radius:14px;background:linear-gradient(106deg,#e8e9ff,#f0f1ff);box-shadow:inset 0 0 0 1px #645aea0a}
+.rv-glide[hidden] {display:none}
+.rv-dock .rv-glide {border-radius:19px}
+.rv-tabs .rv-glide {border-radius:11px;background:white;box-shadow:0 2px 6px #222e5117}
+.rv-rail nav button,.rv-tabs button,.rv-dock button {position:relative}
+.rv-rail nav button[aria-pressed=true]:hover {background:transparent}
+.rv-agent-tray {display:grid;grid-template-columns:1fr}
+.rv-agent-tray>div {display:flex;min-width:0;gap:5px;overflow:hidden;border-radius:18px}
+.rv-agent-tray button {flex:none}
+.rv-agent-tray button:focus-visible {outline-offset:-3px}
+.rv-small .rv-agent-tray {grid-template-columns:0fr;opacity:0}
+.rv-small .rv-agent-main {padding-right:7px}
+.rv-body {overflow-x:clip}
+.rv-login form[aria-busy=true]>button[type=submit] {position:relative;overflow:hidden;opacity:1}
+.rv-login form[aria-busy=true]>button[type=submit]::after {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(110deg,transparent 28%,#ffffff3b,transparent 72%);
+}
+@media (prefers-reduced-motion:no-preference) {
+    .rv-launch {animation:rv-settle .38s var(--rv-ease) backwards}
+    .rv-flight svg {animation:rv-cruise 2.3s ease-in-out infinite}
+    .rv-orbit {animation:rv-spin 3.5s linear infinite}
+    .rv-orbit-inner {animation-direction:reverse;animation-duration:2.4s}
+    .rv-glint {animation:rv-star 2.3s ease-in-out infinite}
+    .rv-glint:last-child {animation-delay:-1.05s}
+    .rv-pulse i {animation:rv-hop 1s ease-in-out infinite}
+    .rv-pulse i:nth-child(2) {animation-delay:.095s}
+    .rv-pulse i:nth-child(3) {animation-delay:.19s}
+    .rv-pulse i:nth-child(4) {animation-delay:.285s}
+    .rv-app {animation:rv-fade .24s ease-out}
+    .rv-rail,.rv-top,.rv-login main,.rv-setup>div {animation:rv-settle .36s var(--rv-ease) backwards}
+    .rv-login form[aria-busy=true]>button[type=submit]::after {animation:rv-sweep 1.35s ease-in-out infinite}
+    .rv-glide {transition:transform .38s cubic-bezier(.21,.89,.28,1.06),width .26s var(--rv-ease),height .26s var(--rv-ease)}
+    .rv-rail nav button[aria-pressed=true] svg,.rv-dock button[aria-pressed=true] svg {animation:rv-tap .36s var(--rv-ease)}
+    .rv-page>.rv-hero,.rv-page>.rv-columns,.rv-job,.rv-metrics>*,.rv-empty,.rv-picker p,
+    .rv-picker .rv-drive,.rv-loading,.rv-page>section:not(.rv-hero) {animation:rv-rise .36s var(--rv-ease) backwards}
+    .rv-metrics>*:nth-child(2),.rv-job:nth-child(2) {animation-delay:35ms}
+    .rv-metrics>*:nth-child(3),.rv-job:nth-child(3) {animation-delay:70ms}
+    .rv-metrics>*:nth-child(4),.rv-page>.rv-columns {animation-delay:105ms}
+    .rv-hero .rv-intro button {animation:rv-rise .38s .1s var(--rv-ease) backwards}
+    .rv-loading {animation-delay:75ms}
+    .rv-agent-tray {transition:grid-template-columns .38s var(--rv-ease),opacity .2s}
+    .rv-agents,.rv-dock {animation:rv-dock-in .46s .1s cubic-bezier(.22,.87,.36,1.04) backwards}
+    .rv-metrics i,.rv-panel button .rv-mono,.rv-job summary svg,.rv-login form button svg {transition:transform .32s cubic-bezier(.21,.91,.22,1.2)}
+    .rv-job details[open]>summary svg {transform:rotate(90deg)}
+    .rv-job details[open]>:not(summary),.rv-filter-toggle[aria-expanded=true]+div {animation:rv-in .24s var(--rv-ease)}
+    .rv-app :is(button:enabled,a,summary):active,.rv-access :is(a,button:enabled):active {transition-duration:75ms}
+    .rv-hero:hover .rv-sky {scale:1.025}
+    .rv-sky {transition:scale .66s var(--rv-ease)}
+    @media (hover:hover) {
+        .rv-metrics button:hover i,.rv-panel button:hover .rv-mono {transform:translateY(-1px) scale(1.08)}
+        .rv-login form>button:enabled:hover svg {transform:translateX(3px)}
+    }
+    @media (max-width:720px) {
+        .rv-app dialog.rv-command[open] {animation:rv-sheet .39s cubic-bezier(.16,.9,.24,1)}
+    }
+    /* Supporting browsers keep the sheet painted while native close restores focus. */
+    @supports (transition-behavior:allow-discrete) {
+        dialog.rv-command:not([open]) {
+            transition:opacity .15s,translate .2s ease-in,display .2s allow-discrete,overlay .2s allow-discrete;
+            opacity:0;translate:0 12px;pointer-events:none
+        }
+        dialog.rv-command:not([open])::backdrop {
+            opacity:0;pointer-events:none;
+            transition:opacity .16s,display .2s allow-discrete,overlay .2s allow-discrete
+        }
+        @media (max-width:720px) {
+            dialog.rv-command:not([open]) {translate:0 45%}
+        }
+    }
+}
+@keyframes rv-settle {from {opacity:0;translate:0 12px;scale:.982}}
+@keyframes rv-rise {from {opacity:0;translate:0 12px}}
+@keyframes rv-dock-in {from {opacity:0;translate:0 24px}}
+@keyframes rv-sheet {from {translate:0 88%;opacity:.55}}
+@keyframes rv-cruise {
+    0%,100% {transform:translate(-3px,5px) rotate(1deg)}
+    50% {transform:translate(4px,-5px) rotate(-4deg)}
+}
+@keyframes rv-tap {0% {scale:.85} 48% {scale:1.16} 100% {scale:1}}
+@keyframes rv-hop {0%,60%,100% {translate:0 0} 30% {translate:0 -6px}}
+@keyframes rv-star {50% {scale:.62;rotate:30deg}}
+@keyframes rv-sweep {from {transform:translateX(-100%)} to {transform:translateX(100%)}}

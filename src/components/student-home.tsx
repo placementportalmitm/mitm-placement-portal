@@ -8,6 +8,7 @@ import { acceptsApplications } from "@/lib/drive-search";
 import { applicationBlockReason, type StudentAcademics } from "@/lib/drive-eligibility";
 import type { StudentDrive } from "./drive-details";
 import { Empty, Metrics, Monogram, Welcome, type Destination } from "./portal-frame";
+import { SelectionGlide } from "./selection-glide";
 import { PanelLoading } from "./panel-loading";
 
 const SkillGap = dynamic(() => import("./skill-gap").then(m=>m.SkillGap), {loading:PanelLoading});
@@ -119,6 +120,7 @@ export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"pro
     const [index,setIndex]=useState(0);
     const [selection,setSelection]=useState<{index:number; job:StudentDrive; application?:string}|null>(null);
     const dialog=useRef<HTMLDialogElement>(null);
+    const launcher=useRef<HTMLButtonElement>(null);
     const options=jobs.filter(j=>index===1 ? applications?.some(a=>a.job_id===j.id) : !j.cancelled_at);
     const close=()=>setSelection(null);
     function openTab(i:number) {
@@ -127,15 +129,22 @@ export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"pro
     }
     return <>
         <div className={"rv-agents"+(compact?" rv-small":"")} role="group" aria-label="AI agents">
-            <button className="rv-agent-main" onClick={()=>compact ? setCompact(false) : openTab(index)}
+            <button ref={launcher} className="rv-agent-main" onClick={()=>compact ? setCompact(false) : openTab(index)}
                 aria-label={compact?"Expand AI agents":"AI agents"}><span className="rv-orb"/>AI agents</button>
-            {!compact && assistants.map(({icon:Icon,name},i)=><button key={name} onClick={()=>openTab(i)}><Icon size={16}/>{name}</button>)}
-            {!compact && <button onClick={()=>setCompact(true)} aria-label="Minimize AI agents"><Minus size={17}/></button>}
+            <div className="rv-agent-tray" inert={compact}>
+                <div>
+                    {assistants.map(({icon:Icon,name},i)=><button key={name} onClick={()=>openTab(i)}><Icon size={16}/>{name}</button>)}
+                    <button onClick={() => {
+                        launcher.current?.focus({ preventScroll: true });
+                        setCompact(true);
+                    }} aria-label="Minimize AI agents"><Minus size={17}/></button>
+                </div>
+            </div>
         </div>
         <dialog id="ai-picker" ref={dialog} className="rv-command rv-picker" aria-label="AI preparation">
             <div><header><strong><Sparkles size={19}/> AI agents</strong><button aria-label="Close AI agents" onClick={()=>dialog.current?.close()}><X size={19}/></button></header>
-            <div className="rv-tabs">{assistants.map(({name},i)=><button key={name} aria-pressed={index===i} onClick={()=>setIndex(i)}>{name}</button>)}</div>
-            <p>{assistants[index].help}</p>
+            <div className="rv-tabs"><SelectionGlide selected={index}/>{assistants.map(({name},i)=><button key={name} aria-pressed={index===i} onClick={()=>setIndex(i)}>{name}</button>)}</div>
+            <p key={index}>{assistants[index].help}</p>
             {options.length ? options.map(job=><button type="button" className="rv-drive" key={job.id} onClick={()=>{
                 dialog.current?.close();
                 setSelection({job,index,application:applications?.find(a=>a.job_id===job.id)?.id});

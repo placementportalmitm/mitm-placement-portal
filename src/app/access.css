@@ -1,40 +1,50 @@
 .rv-access {
-    min-height:100dvh;
     display:grid;
-    place-items:center;
-    padding:clamp(18px,4.5vw,84px);
-    background:radial-gradient(ellipse at 10% 0%,#dce9ff,transparent 64%),
-               radial-gradient(ellipse at 95% 100%,#dcdcff,transparent 56%), #f4f7ff;
-}
-.rv-access-inner {
-    width:min(1140px,100%); display:grid; grid-template-columns:1.03fr 1fr;
-    min-height:min(760px,85dvh); background:#fff; border-radius:40px;
-    padding:13px; box-shadow:0 28px 88px -37px #2c359944, 0 3px 14px #25219006;
+    grid-template-columns: minmax(0,1.05fr) minmax(0,1fr);
+    min-height:100vh;
+    min-height:100dvh;
+    background:white;
 }
 .rv-poster {
-    position:relative; isolation:isolate; overflow:hidden; border-radius:30px; color:white;
+    --gutter:clamp(38px,5.3vw,110px);
+    position:relative; isolation:isolate; overflow:hidden;
     display:flex; flex-direction:column; align-items:flex-start;
-    padding:clamp(30px,3.6vw,60px);
-    background:radial-gradient(ellipse at 110% 58%,#5adfdc 0%,#778eff 31%,transparent 61%),
-               radial-gradient(ellipse at 0 76%, #5269ff, transparent 56%), linear-gradient(145deg,#211879,#4233d2 53%,#3929a8);
+    padding-block:clamp(32px,6.5svh,92px) clamp(26px,5.5svh,68px);
+    background:radial-gradient(ellipse at 99% 35%,#ffbd668f,transparent 55%),
+               radial-gradient(ellipse at 12% 80%,#dddfff,transparent 52%),
+               linear-gradient(165deg,#fff9ee 23%,#ffe5c9 52%,#a5bdff 90%,#e6edff);
+    color:#151631;
 }
-.rv-poster .rv-brand {color:white;font-size:28px;letter-spacing:-1.5px}
-.rv-poster .rv-brand>span {box-shadow:0 0 0 1px #ffffff45; border-radius:12px}
-.rv-poster-title {margin-top:clamp(44px,7.5vh,88px);letter-spacing:-.04em;line-height:1.04;font-size:clamp(44px,5vw,76px);font-weight:660;z-index:1}
-.rv-poster-title em {color:#a0fff1;font-style:normal}
-.rv-poster-art {
-    flex:1; width:100%; min-height:225px; position:relative; pointer-events:none;
+.rv-poster .rv-brand {width:clamp(158px,15.5vw,242px);margin-left:var(--gutter)}
+.rv-poster-title {margin:clamp(30px,7.8svh,108px) var(--gutter) 0;letter-spacing:-.055em;line-height:1.03;font-size:clamp(48px,min(6.4vw,10.3svh),114px);font-weight:670;z-index:1}
+.rv-poster-title em {color:#ba3908;font-style:normal}
+.rv-ribbons {position:absolute;inset:auto 0 0;width:100%;height:59%;z-index:-1;mask-image:linear-gradient(transparent,#000 22%,#000 72%,#0002)}
+.rv-poster-art {flex:1;min-height:175px;width:100%;position:relative;pointer-events:none}
+.rv-poster-art svg {position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible}
+.rv-aircraft {transform-origin:58% 53%}
+.rv-poster footer {position:relative;display:flex;align-items:center;gap:12px;font-size:14px;margin:18px var(--gutter) 0}
+.rv-poster footer span {display:block;font-size:12px;color:#31355b;margin-top:2px}
+.rv-login {display:grid;place-items:center;padding:clamp(28px,4.8vw,90px)}
+.rv-login main {width:100%;max-width:clamp(385px,32vw,455px)}
+@media(prefers-reduced-motion:no-preference) {
+    .rv-poster-title {animation:rv-in .48s .05s var(--rv-ease) backwards}
+    .rv-poster .rv-brand {animation:rv-fade .5s}
+    .rv-clouds {animation:rv-drift 4.5s ease-in-out}
+    .rv-sparks {animation:rv-sparkle 2.2s ease-in-out 2}
+    .rv-aircraft {animation:rv-takeoff 1.2s cubic-bezier(.2,.85,.3,1) backwards,rv-hover 3.5s 1.2s ease-in-out}
+    .rv-route {animation:rv-trace 2.35s ease-out}
+    .rv-login form>button:enabled:hover {transform:translateY(-2px)}
+    .rv-login form>button:enabled:active {transform:scale(.98)}
 }
-.rv-poster-art::before {
-    content:"";position:absolute;inset:-12% -29% -40% -52%;
-    background:url('/flight.svg') no-repeat 86% center/cover;
-    animation:rv-fly 1s var(--rv-ease) both;
-    mask-image:linear-gradient(180deg,transparent,#000 12%,#000 65%,transparent 94%);
+@keyframes rv-takeoff {
+    from {transform:translate(-180px,100px) scale(.68) rotate(8deg);opacity:0}
+    65% {transform:translate(5px,-4px) scale(1.012) rotate(-1deg);opacity:1}
+    to {transform:translate(0,0) scale(1) rotate(0)}
 }
-.rv-poster footer {position:relative;display:flex;align-items:center;gap:12px;font-size:14px;margin-top:30px}
-.rv-poster footer span {display:block;font-size:12px;color:#e0e6ff;margin-top:2px}
-.rv-login {display:grid;place-items:center;padding:clamp(26px,4vw,72px)}
-.rv-login main {animation:rv-in .35s var(--rv-ease);width:100%;max-width:385px}
+@keyframes rv-hover {48% {transform:translate(8px,-12px) rotate(-1.8deg)}}
+@keyframes rv-sparkle {48% {opacity:.34}}
+@keyframes rv-trace {from {stroke-dashoffset:147;opacity:0}}
+@keyframes rv-drift {50% {translate:-3% 2%}}
 .rv-login h1 {font-size:clamp(30px,2.7vw,40px);letter-spacing:-.04em;line-height:1.14;font-weight:680;color:var(--foreground)}
 .rv-login h1+p {font-size:15px;line-height:1.5;color:var(--rv-muted)}
 .rv-login form label,.rv-login legend {display:block;font-weight:580;font-size:14px;margin-bottom:8px}
@@ -61,15 +71,25 @@
 .rv-login fieldset label:has(:checked){color:var(--rv-blue);border-color:#8983ff;background:#f1f2ff}
 .rv-auth-load{display:flex;gap:10px;align-items:center;color:var(--rv-blue)}
 @media(max-width:780px){
-    .rv-access {padding:0;background:#fff;display:block}
-    .rv-access-inner {display:block;padding:0;box-shadow:none}
-    .rv-poster {border-radius:0 0 30px 30px;min-height:189px;padding:26px 7%}
-    .rv-poster .rv-brand {font-size:22px}
-    .rv-poster-title {font-size:clamp(28px,8.4vw,36px);margin-top:23px}
-    .rv-poster-art {position:absolute;inset:0;min-height:0}
-    .rv-poster-art::before {inset:26% -2% -7% 39%;background-size:auto 100%;background-position:80% 50%;mask-image:linear-gradient(90deg,transparent,#000 34%)}
-    .rv-poster footer {position:absolute;top:34px;right:6%;margin:0;font-size:12px}
+    .rv-access {display:flex;flex-direction:column}
+    .rv-poster {--gutter:7%;height:clamp(185px,28svh,268px);padding:clamp(20px,3svh,32px) 0 0;flex:none}
+    .rv-poster .rv-brand {width:clamp(112px,33vw,165px)}
+    .rv-poster-title {font-size:clamp(29px,min(9.6vw,5svh),52px);margin-top:clamp(20px,3.6svh,40px)}
+    .rv-poster-art {position:absolute;inset:24% -5% 0 36%;min-height:0;width:auto;mask-image:linear-gradient(90deg,transparent,#000 22%)}
+    .rv-ribbons {height:88%;mask-image:linear-gradient(110deg,transparent 22%,#000 90%)}
+    .rv-poster footer {position:absolute;top:clamp(28px,4svh,44px);right:7%;margin:0;font-size:12px}
     .rv-poster footer span,.rv-poster footer svg {display:none}
-    .rv-login {padding:35px 7% 45px}
+    .rv-login {padding:clamp(24px,5svh,62px) 7% max(32px,env(safe-area-inset-bottom));place-items:start center}
     .rv-login form input:not([type=radio]) {font-size:16px}
+}
+@media(max-width:780px) and (max-height:730px){
+    .rv-poster {height:158px;padding-top:16px}
+    .rv-poster-title {margin-top:14px;font-size:29px}
+    .rv-poster footer {top:21px}
+    .rv-login {padding-block:22px}
+    .rv-login main>div>.mb-7 {margin-bottom:18px}
+}
+@media(max-width:780px) and (max-height:480px) and (orientation:landscape){
+    .rv-poster {height:68px}
+    .rv-poster-title, .rv-poster-art, .rv-ribbons {display:none}
 }

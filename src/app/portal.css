@@ -7,8 +7,11 @@
     font-size:14px;
     line-height:1.45;
 }
-.rv-brand {display:flex;align-items:center;gap:10px;letter-spacing:-1.1px;font-size:23px;font-weight:750;color:#131934}
-.rv-brand>span {width:35px;height:35px}
+/* Frame just the lettering in the original 1536 × 1024 lockup.
+   The full version also includes the designer's tagline. */
+.rv-brand {width:164px;aspect-ratio:1420/330;position:relative;overflow:hidden;flex:none;mix-blend-mode:multiply}
+.rv-brand-full {aspect-ratio:1420/470}
+.rv-brand img {position:absolute;width:108.17%;max-width:none;height:auto;left:-4.225%;top:0;translate:0 -27.832%;filter:brightness(1.14)}
 .rv-app .lucide,.rv-access .lucide {stroke-width:1.85;flex:none}
 .rv-app :is(button,a,summary),.rv-access :is(button,a) {
     transition:background-color .18s,box-shadow .18s,color .18s,transform .16s var(--rv-ease),border-color .18s,opacity .18s;
@@ -32,13 +35,14 @@
 .rv-rail .rv-brand {margin:25px 10px 22px}
 .rv-rail nav {flex:1;overflow:auto;scrollbar-width:thin;padding:0 4px 12px;margin-inline:-4px}
 .rv-nav-item>p {color:#747f98;font-size:10px;text-transform:uppercase;letter-spacing:.13em;font-weight:700;margin:24px 14px 11px}
-.rv-nav-item:first-child>p {margin-top:12px}
+.rv-nav-item:first-of-type>p {margin-top:12px}
 .rv-nav-item button,.rv-command header,.rv-account,.rv-office,.rv-crumb,.rv-top,.rv-tools,.rv-tools button,.rv-jump kbd,.rv-command form,.rv-command header strong {
     display:flex;align-items:center;
 }
 .rv-nav-item button {gap:12px;width:100%;padding:11px 13px;min-height:45px;border-radius:13px;font-weight:530;color:#525e77;text-align:left;margin:3px 0;font-size:13.5px}
 .rv-nav-item button:hover {color:#3838c3;background:#f6f7fc}
-.rv-nav-item button[aria-pressed=true] {color:#433ce0;background:#eeefff;font-weight:650}
+.rv-nav-item button[aria-pressed=true] {color:#433ce0;font-weight:650}
+.rv-command .rv-nav-item button[aria-pressed=true] {background:#eeefff}
 .rv-nav-item button[aria-pressed=true] svg {stroke-width:2.2}
 .rv-nav-item b {margin-left:auto;background:#fef0d8;color:#9c5108;font-size:11px;padding:3px 7px;border-radius:8px}
 .rv-nav-item button span {min-width:0}
@@ -67,7 +71,7 @@
 .rv-count {background:#ec4761;position:absolute;top:-6px;right:-7px;font-size:10px;font-weight:700;min-width:19px;border:2px solid white;border-radius:16px;color:white;padding:1px 4px}
 .rv-content {padding:26px clamp(20px,3vw,54px) 50px;max-width:1550px;margin:auto;outline:none;min-width:0}
 .rv-page {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:22px}
-.rv-page>* {min-width:0;animation:rv-in .24s var(--rv-ease) backwards}
+.rv-page>* {min-width:0}
 .rv-student {padding-bottom:82px}
 .rv-command {width:min(92vw,460px);margin:auto;max-height:85dvh;border-radius:25px;padding:0;color:var(--foreground);box-shadow:0 25px 70px #12143736}
 .rv-command>div {padding:19px 22px 4px}

@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 
 const button=(p,name)=>p.getByRole("button",{name,exact:true});
 const desktop={width:1360,height:950};
+// Check the resting position, including after a resize or a keyboard shortcut.
+async function checkHighlight(p, selector) {
+    await p.waitForFunction(selector => {
+        const nav = document.querySelector(selector);
+        const selected = nav?.querySelector("button[aria-pressed=true]");
+        const marker = nav?.querySelector(".rv-glide");
+        if (!selected || !marker || !marker.offsetWidth) return false;
+        const a = selected.getBoundingClientRect(), b = marker.getBoundingClientRect();
+        return ["top", "left", "height", "width"].every(key => Math.abs(a[key] - b[key]) < 2);
+    },selector,{timeout:4000});
+}
+
 export async function layoutTests(s,h,t,screen) {
     const overflows=[];
     async function check(p, name) {
@@ -18,6 +30,21 @@ export async function layoutTests(s,h,t,screen) {
         await p.setViewportSize(desktop);
     }
     await check(s,"overview");
+    await checkHighlight(s,".rv-rail nav");
+    const dock = s.getByRole("group",{name:"AI agents"});
+    const wide = (await dock.boundingBox()).width;
+    await button(dock,"Minimize AI agents").click();
+    const expand = button(dock,"Expand AI agents");
+    assert.ok(await expand.evaluate(el=>document.activeElement===el));
+    await s.waitForFunction(w => document.querySelector(".rv-agents").offsetWidth < w/2,wide);
+    await expand.click();
+    await s.waitForFunction(w => Math.abs(document.querySelector(".rv-agents").offsetWidth-w)<2,wide);
+    await s.emulateMedia({ reducedMotion:"reduce" });
+    await button(s,"My profile").click();
+    await button(s,"Edit Profile").waitFor();
+    await checkHighlight(s,".rv-rail nav");
+    assert.equal(await s.evaluate(()=>document.getAnimations().filter(a=>a.playState==="running").length),0);
+    await s.emulateMedia({ reducedMotion:"no-preference" });
     await s.keyboard.press("Control+k");
     const find=s.getByRole("dialog",{name:"Portal navigation"});
     await find.getByLabel("Find a section").fill("campus");
@@ -33,10 +60,12 @@ export async function layoutTests(s,h,t,screen) {
     await screen(s,"rules");
     await button(rules,"Cancel").click();
     await s.setViewportSize({width:390,height:844});
+    await checkHighlight(s,".rv-dock");
     await button(s,"AI agents").click();
     const picker=s.getByRole("dialog",{name:"AI preparation"});
     await button(picker,"Mock interview").click();
     await picker.getByText("No roles to practise yet").waitFor();
+    await checkHighlight(s,".rv-tabs");
     await button(picker,"Skill gaps").click();
     await picker.getByText("North Labs Demo").first().waitFor();
     await screen(s,"agents-mobile");
@@ -63,6 +92,7 @@ export async function layoutTests(s,h,t,screen) {
     await button(t,"Student Directory").click();
     await button(t,"Review marks cards").first().waitFor();
     await check(t,"directory");
+    await checkHighlight(t,".rv-rail nav");
     await button(t,"Placement analytics").click();
     await t.getByText("Offer outcomes",{exact:false}).first().waitFor();
     await check(t,"placement-analytics");
@@ -73,6 +103,7 @@ export async function layoutTests(s,h,t,screen) {
     await button(h,"Recruitment analytics").click();
     await h.getByRole("heading",{name:"Recruitment funnel"}).waitFor();
     await check(h,"recruitment-analytics");
+    await checkHighlight(h,".rv-rail nav");
     await button(h,"Post a drive").click();
     await h.getByRole("heading",{name:"Post a Campus Drive"}).waitFor();
     await check(h,"new-drive");

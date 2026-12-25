@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, Command, GraduationCap, LogOut, Menu, Search, X, type LucideIcon } from "lucide-react";
 import { Brand } from "./brand";
+import { SelectionGlide } from "./selection-glide";
 
 export type Destination<T extends string> = {
     key: T; name: string; short?: string; icon: LucideIcon; badge?: number; group?: string;
@@ -28,7 +29,23 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
     const [query, setQuery] = useState("");
     const [mode, setMode] = useState<"menu" | "search">("menu");
     const [leaving, setLeaving] = useState(false);
-    const current = items.find(i => i.key === active);
+    const currentIndex = items.findIndex(i => i.key === active);
+    const current = items[currentIndex];
+    const previousIndex = useRef(currentIndex);
+    const workspace = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const direction = Math.sign(currentIndex - previousIndex.current);
+        previousIndex.current = currentIndex;
+        const page = workspace.current?.querySelector<HTMLElement>(":scope > .rv-page");
+        if (!direction || !page || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        // Slide the content only. The rail, live subscriptions and AI dock stay mounted.
+        const phone = window.matchMedia("(max-width: 990px)").matches;
+        const animation = page.animate([
+            { opacity: .65, transform: phone ? `translateX(${direction * 16}px)` : `translateY(${direction * 10}px)` },
+            { opacity: 1, transform: "translate(0,0)" }
+        ], { duration: 300, easing: "cubic-bezier(.16,.82,.23,1)" });
+        return () => animation.cancel();
+    }, [currentIndex]);
     const matches = items.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
     const initials = name.trim().split(/\s+/).slice(0,2).map(p => p[0]).join("").toUpperCase();
     const open = (value: "menu" | "search") => {
@@ -53,9 +70,9 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
         window.scrollTo({top:0,behavior:"instant"});
         requestAnimationFrame(() => document.getElementById("workspace")?.focus({preventScroll:true}));
     }
-    const navigation = (links: Destination<T>[], compact=false) => links.map(({key, name, short, icon: Icon, badge, group}) =>
+    const navigation = (links: Destination<T>[], compact=false, filtered=false) => links.map(({key, name, short, icon: Icon, badge, group}) =>
         <div key={key} className="rv-nav-item">
-            {group && !compact && !query && <p>{group}</p>}
+            {group && !compact && !filtered && <p>{group}</p>}
             <button type="button" aria-label={name} aria-pressed={active===key} onClick={()=>go(key)}>
                 <Icon size={19} aria-hidden/><span>{compact ? short || name : name}</span>
                 {!!badge && !compact && <b>{badge}</b>}
@@ -73,7 +90,10 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
         <a className="rv-skip" href="#workspace" onClick={e=>{e.preventDefault();document.getElementById("workspace")?.focus();}}>Skip to dashboard</a>
         <aside className="rv-rail">
             <Brand/>
-            <nav aria-label={role + " navigation"}>{navigation(items)}</nav>
+            <nav aria-label={role + " navigation"}>
+                <SelectionGlide selected={active}/>
+                {navigation(items)}
+            </nav>
             <div className="rv-office"><GraduationCap size={21}/><div><strong>MIT Mysore</strong><small>Training &amp; Placement</small></div></div>
             {account}
         </aside>
@@ -89,12 +109,13 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
                     <button type="button" aria-label="Account and navigation" onClick={()=>open("menu")} className="rv-avatar">{initials}</button>
                 </div>
             </header>
-            <main id="workspace" tabIndex={-1} className="rv-content">
+            <main ref={workspace} id="workspace" tabIndex={-1} className="rv-content">
                 <h1 className="sr-only">{role} · {title || current?.name}</h1>
                 {children}
             </main>
         </div>
         <nav className={"rv-dock"+(items.length===1?" rv-duo":"")} aria-label="Mobile navigation">
+            <SelectionGlide selected={active}/>
             {navigation(items.slice(0,2),true)}
             {agentDock && <button type="button" className="rv-agent-tab" aria-label="AI agents" aria-haspopup="dialog"
                 onClick={()=>document.querySelector<HTMLDialogElement>("#ai-picker")?.showModal()}>
@@ -114,7 +135,7 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
                 <form role="search" onSubmit={e=>{e.preventDefault(); if(matches.length) go(matches[0].key);}}>
                     <Search size={18}/><input ref={search} aria-label="Find a section" placeholder="Find a section" value={query} onChange={e=>setQuery(e.target.value)}/>
                 </form>
-                <nav aria-label="All sections">{navigation(matches)}
+                <nav aria-label="All sections">{navigation(matches, false, !!query)}
                     {!matches.length && <p role="status">No section matches. Try another name.</p>}
                 </nav>
                 {account}

@@ -14,8 +14,30 @@ try {
     await p.getByLabel("Email address",{exact:true}).waitFor();
     assert.equal(new URL(p.url()).pathname,"/login");
     assert.match(await p.title(),/Recruvia/);
-    assert.ok(await p.evaluate(()=>Array.from(document.querySelectorAll("span")).some(el=>
-        getComputedStyle(el).backgroundImage.includes("/recruvia.svg"))));
+    const brand=p.getByRole("img",{name:"Recruvia",exact:true});
+    await brand.waitFor();
+    assert.ok(await brand.evaluate(async img=>{
+        await img.decode();
+        return img.naturalWidth>0 && img.currentSrc.includes("recruvia-wordmark");
+    }));
+    await p.emulateMedia({reducedMotion:"reduce"});
+    for (const [width,height] of [[320,568],[390,844],[740,360],[768,1024],[1024,768],[1360,950],[1920,1080]]) {
+        await p.setViewportSize({width,height});
+        const layout = await p.evaluate(async () => {
+            await document.fonts.ready;
+            const panel = document.querySelector(".rv-poster").getBoundingClientRect();
+            const page = document.querySelector(".rv-access").getBoundingClientRect();
+            const submit = document.querySelector("button[type=submit]").getBoundingClientRect();
+            return {
+                edgeToEdge: panel.x===0 && panel.y===0 && page.width===innerWidth && page.height>=innerHeight,
+                fits: document.documentElement.scrollWidth<=innerWidth && (innerHeight<500 || submit.bottom<=innerHeight+1),
+                still: !document.getAnimations().some(animation=>animation.playState==="running")
+            };
+        });
+        assert.deepEqual(layout,{edgeToEdge:true,fits:true,still:true},"Login layout at "+width+"x"+height);
+    }
+    await p.emulateMedia({reducedMotion:"no-preference"});
+    await p.setViewportSize({width:1360,height:950});
     for (const path of ["/student","/hr","/tpo"]) {
         await p.goto(origin+path);
         await p.waitForURL(origin+"/login");
@@ -31,5 +53,5 @@ try {
     await p.goto(origin+"/reset-password");
     await p.getByRole("link",{name:"Request a new link"}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log("Signed-out checks passed",origin,"branding, 3 role redirects, 360px registration, recovery and invalid reset handling");
+    console.log("Signed-out checks passed",origin,"branding, 7 full-screen sizes, 3 role redirects, 360px registration, recovery and invalid reset handling");
 } finally { await browser.close(); }

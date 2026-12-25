@@ -4,15 +4,15 @@
     color:white;white-space:nowrap;box-shadow:0 10px 34px -6px #161a4a4f,0 1px 0 inset #ffffff14;backdrop-filter:blur(18px)}
 .rv-agents button {display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 13px;border-radius:18px;background:#ffffff0f;color:#eeefff;font-size:12.5px;font-weight:530;min-height:40px}
 .rv-agents button:hover {background:#ffffff25}
-.rv-agents button:not(:first-child) svg {color:#bbbaff}
-.rv-agents button:first-child {font-size:13px;font-weight:640;gap:10px;background:transparent;color:white;padding:5px 12px 5px 7px}
-.rv-agents button:last-child:not(:first-child){padding:7px;background:transparent}
+.rv-agent-tray button svg {color:#bbbaff}
+.rv-agents .rv-agent-main {font-size:13px;font-weight:640;gap:10px;background:transparent;color:white;padding:5px 12px 5px 7px}
+.rv-agent-tray button:last-child {padding:7px;background:transparent}
 .rv-orb {width:28px;height:28px;display:block;border-radius:50%;background:radial-gradient(ellipse at 28% 24%,#fff 2%,#a0fffb 13%,#65cfff 25%,#6759ff 57%,#a079ff 70%,#3629ab 90%);box-shadow:inset 1px 1px 3px #fff9,0 0 15px #799aff78;animation:rv-glow 3.6s ease-in-out infinite}
 .rv-picker>div {padding-bottom:20px}
 .rv-picker p {font-size:13px;color:var(--rv-muted);margin-block:14px}
 .rv-tabs {display:flex;gap:4px;margin-top:14px;border-radius:14px;background:var(--rv-bg);padding:4px}
 .rv-tabs button {font-size:12.5px;flex:1;font-weight:600;padding:10px 2px;color:#525c75;border-radius:11px}
-.rv-tabs button[aria-pressed=true] {background:#fff;color:var(--rv-blue);box-shadow:0 2px 5px #222e5117}
+.rv-tabs button[aria-pressed=true] {color:var(--rv-blue)}
 .rv-chart {display:flex;align-items:center;gap:18px;justify-content:center;flex-wrap:wrap;min-width:0;padding:16px 0;margin:auto 0}
 .rv-chart-ring {position:relative;max-width:158px;flex:1 1 108px}
 .rv-chart-ring svg {width:100%;display:block;animation:rv-chart .55s var(--rv-ease)}
@@ -26,12 +26,11 @@
 .rv-chart button i {width:9px;height:9px;border-radius:3px}
 .rv-chart button strong {margin-left:auto}
 .rv-chart button small {font-size:11px;text-align:right;min-width:40px;color:var(--rv-muted)}
-.rv-boot {padding:32px 6%}
-.rv-boot .rv-brand {margin-bottom:50px}
 .rv-loading p {display:flex;align-items:center;gap:9px;color:#505483;font-size:14px;font-weight:530;margin-bottom:15px}
 .rv-spinner {display:inline-block;width:17px;height:17px;flex:none;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rv-spin .72s linear infinite}
 .rv-skeleton {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:17px}
 .rv-skeleton i {display:block;min-height:90px;border-radius:22px;background:linear-gradient(105deg,#e4e9f5 15%,#f8faff 45%,#e4e9f5 72%) 100% 0/230% 100%;animation:rv-shimmer 1.5s ease-in-out infinite}
+.rv-skeleton i:nth-child(even) {animation-delay:-.16s}
 .rv-skeleton i:first-child {grid-column:1/-1;min-height:180px}
 .rv-skeleton i:nth-last-child(-n+2){grid-column:span 2;min-height:200px}
 @keyframes rv-dialog {from {transform:translateY(12px) scale(.975);opacity:0}}
@@ -65,13 +64,14 @@
 @media(max-width:990px){
     .rv-app {--rail:0px}
     .rv-rail,.rv-crumb,.rv-tools .rv-verified {display:none}
+    .rv-mobile-brand .rv-brand {width:138px}
     .rv-top {height:65px;padding-inline:20px}
     .rv-mobile-brand,.rv-tools .rv-avatar {display:flex}
     .rv-content {padding-bottom:calc(118px + env(safe-area-inset-bottom))}
     .rv-tools {gap:9px}
     .rv-dock {position:fixed;z-index:18;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(96vw,550px);border-radius:24px;padding:5px;background:#fffffff0;border:1px solid #e1e4f1;box-shadow:0 8px 28px #151e5321;backdrop-filter:blur(20px)}
     .rv-dock .rv-nav-item button,.rv-dock>button {display:flex;align-items:center;text-align:center;width:100%;flex-direction:column;justify-content:center;margin:0;padding:7px 1px;gap:4px;min-height:52px;border-radius:19px;font-size:10.5px;font-weight:580;color:#54617a}
-    .rv-dock .rv-nav-item button[aria-pressed=true],.rv-dock>button[aria-pressed=true] {color:var(--rv-blue);background:#eeefff}
+    .rv-dock .rv-nav-item button[aria-pressed=true],.rv-dock>button[aria-pressed=true] {color:var(--rv-blue);background:transparent}
     .rv-agents {display:none}
     .rv-student {padding-bottom:0}
     .rv-dock.rv-duo {grid-template-columns:1fr 1fr;width:215px}
@@ -90,8 +90,7 @@
     .rv-tools .rv-avatar {border-radius:50%}
     .rv-tools .rv-ask span,.rv-jump span,.rv-jump kbd {display:none}
     .rv-tools {gap:6px}
-    .rv-mobile-brand .rv-brand {font-size:20px;gap:7px}
-    .rv-mobile-brand .rv-brand span {width:30px;height:30px}
+    .rv-mobile-brand .rv-brand {width:clamp(98px,30vw,136px)}
     .rv-metrics,.rv-skeleton {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .rv-sky {mask-image:linear-gradient(90deg,transparent,#000 34%),linear-gradient(to top,transparent,#000 12%,#000 88%,transparent);mask-composite:intersect;background-position-y:bottom}
     .rv-metrics>* {min-height:81px;border-radius:17px}
@@ -125,6 +124,6 @@
     .rv-login fieldset label {font-size:12px}
 }
 @media(prefers-reduced-motion:reduce) {
-    .rv-app *,.rv-boot *,.rv-access *,dialog[open],dialog::backdrop,.rv-poster-art::before {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+    .rv-app *,.rv-boot *,.rv-access *,.rv-loading *,.rv-app,.rv-boot,.rv-notice,.rv-confirm,dialog[open],dialog::backdrop,.rv-poster-art::before {animation:none!important;transition:none!important;scroll-behavior:auto!important}
     .rv-app :is(button:enabled,a,summary):active,.rv-access :is(a,button:enabled):active {transform:none}
 }
