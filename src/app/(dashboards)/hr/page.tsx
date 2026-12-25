@@ -1,17 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PanelLoading } from "@/components/panel-loading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
-import { JobDescriptionGenerator } from "@/components/job-description-generator";
-import { ManageDrive } from "@/components/manage-drive";
 import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
-import { HRApplicants } from "@/components/hr-applicants";
-import { DriveMonitor } from "@/components/drive-monitor";
-import { IssueOffer } from "@/components/issue-offer";
-import { FinalSelectionImport } from "@/components/final-selection-import";
-import { HROfferHistory } from "@/components/offer-history";
-import { InterviewCalendar } from "@/components/interview-calendar";
-import { RecruitmentAnalytics } from "@/components/recruitment-analytics";
 import type { Application } from "@/lib/applicant-search";
 import { formatStageTime, fromCampusInput, type Interview } from "@/lib/application-history";
 import { getDashboardPath } from "@/lib/portal-access";
@@ -21,6 +14,16 @@ import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 import { useDriveUpdates } from "@/lib/use-drive-updates";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import { useRouter } from "next/navigation";
+
+const JobDescriptionGenerator = dynamic(() => import("@/components/job-description-generator").then(m => m.JobDescriptionGenerator), { loading: PanelLoading });
+const ManageDrive = dynamic(() => import("@/components/manage-drive").then(m => m.ManageDrive), { loading: PanelLoading });
+const HRApplicants = dynamic(() => import("@/components/hr-applicants").then(m => m.HRApplicants), { loading: PanelLoading });
+const DriveMonitor = dynamic(() => import("@/components/drive-monitor").then(m => m.DriveMonitor), { loading: PanelLoading });
+const IssueOffer = dynamic(() => import("@/components/issue-offer").then(m => m.IssueOffer), { loading: PanelLoading });
+const FinalSelectionImport = dynamic(() => import("@/components/final-selection-import").then(m => m.FinalSelectionImport), { loading: PanelLoading });
+const HROfferHistory = dynamic(() => import("@/components/offer-history").then(m => m.HROfferHistory), { loading: PanelLoading });
+const InterviewCalendar = dynamic(() => import("@/components/interview-calendar").then(m => m.InterviewCalendar), { loading: PanelLoading });
+const RecruitmentAnalytics = dynamic(() => import("@/components/recruitment-analytics").then(m => m.RecruitmentAnalytics), { loading: PanelLoading });
 
 interface RecruiterProfile {
     id: string;
@@ -344,7 +347,7 @@ export default function HRDashboard() {
 
     if (profile) {
         return (
-            <div className="min-h-screen bg-gray-50 p-6 md:p-10 relative">
+            <div className="min-h-screen bg-slate-50 px-4 py-6 md:p-8 relative">
                 <div className={(selectedJob ? "max-w-[96rem]" : "max-w-6xl") + " mx-auto space-y-8"}>
 
                     <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -352,7 +355,7 @@ export default function HRDashboard() {
                             <h1 className="text-3xl font-bold text-gray-900">Recruiter Portal</h1>
                             <p className="text-sm text-gray-500 mt-1">{profile.company_name} • {profile.designation}</p>
                         </div>
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-wrap items-center gap-3">
                             {hasRecruiterApproval(profile) ? (
                                 <span className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold text-sm">✓ Verified by TPO</span>
                             ) : (
@@ -419,8 +422,8 @@ export default function HRDashboard() {
                     ) : !showNewJobForm ? (
 
                         <div className="space-y-6">
-                            <div className="flex flex-wrap items-center gap-3">
-                                <h2 className="mr-auto text-xl font-bold text-gray-900">Your Campus Drives</h2>
+                            <div className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+                                <h2 className="col-span-2 mr-auto text-xl font-bold text-gray-900">Your Campus Drives</h2>
                                 {hasRecruiterApproval(profile) && (
                                     <button type="button" onClick={() => setHistoryOpen(true)}
                                         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
@@ -435,7 +438,7 @@ export default function HRDashboard() {
                                 )}
                                 {hasRecruiterApproval(profile) && (
                                     <button type="button" onClick={() => setAnalyticsDrive("")}
-                                        className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-2 py-2.5 sm:px-4 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
                                         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                                             <path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8" />
                                         </svg>

@@ -455,10 +455,10 @@ export default function StudentDashboard() {
     // --- VIEW 1: ACTIVE DASHBOARD ---
     if (profile && !isEditing) {
         return (
-            <div className="min-h-screen bg-gray-50 p-6 md:p-10">
+            <div className="min-h-screen bg-slate-50 px-4 py-6 md:p-8">
                 <div className="max-w-6xl mx-auto space-y-8">
 
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                    <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
                         <div>
                             <div className="flex items-center gap-3">
                                 <h1 className="text-3xl font-bold text-gray-900">Student Portal</h1>
@@ -466,12 +466,13 @@ export default function StudentDashboard() {
                             </div>
                             <p className="text-sm text-gray-500 mt-1">Welcome back, {profile.full_name}</p>
                         </div>
-                        <div className="flex flex-wrap gap-3">
+                        <div className="flex w-full flex-wrap gap-2 xl:w-auto">
                             <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
                             <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
                                 onRevealDrive={() => setDriveFilters(initialDriveFilters)} />
                             <a href="#my-applications" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">My Applications</a>
-                            <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">✏️ Edit Profile</button>
+                            <a href="#placement-support" className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Placement support</a>
+                            <button onClick={() => setIsEditing(true)} className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-lg shadow-sm transition">Edit Profile</button>
                             <button onClick={handleLogout} className="px-4 py-2.5 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
                         </div>
                     </div>
@@ -499,23 +500,23 @@ export default function StudentDashboard() {
                     )}
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                        <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
                             <div>
-                                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Contact & Identity</h3>
-                                <p className="text-lg font-bold text-gray-900">{profile.phone_number || "Not Provided"}</p>
+                                <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">Contact & Identity</h3>
+                                <p className="text-lg font-bold text-gray-900">{profile.phone_number || "No phone number"}</p>
                                 <p className="text-sm font-medium text-gray-500 mt-1">{profile.usn}</p>
                                 <span className="inline-block mt-3 bg-indigo-50 text-indigo-700 text-xs px-2.5 py-1 rounded-md font-semibold">{profile.branch || profile.department}</span>
                             </div>
                             {profile.extracted_skills_text && (
                                 <div className="mt-4 pt-3 border-t border-gray-100">
-                                    <p className="text-xs font-bold text-gray-400 uppercase mb-1">AI Indexed Skills</p>
+                                    <p className="text-xs font-bold text-slate-600 uppercase mb-1">Skills</p>
                                     <p className="text-xs text-gray-700 line-clamp-2">{profile.extracted_skills_text}</p>
                                 </div>
                             )}
                         </div>
 
-                        <div className="bg-white p-6 rounded-xl border shadow-sm">
-                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Academic Standing</h3>
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                            <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">Academic Standing</h3>
                             <p className="text-lg font-bold text-gray-900">CGPA: {profile.cgpa}</p>
                             <p className="mt-1 text-sm font-medium text-slate-700">
                                 {profile.graduation_year ? batchLabel(profile.graduation_year) + " · Graduating in " + profile.graduation_year
@@ -534,7 +535,7 @@ export default function StudentDashboard() {
                             )}
                         </div>
 
-                        <div className="bg-white p-6 rounded-xl border shadow-sm flex flex-col justify-between">
+                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
                             <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-4">Private documents</h3>
                             <ResumeGenerator key={profile.id} profile={profile} onSaved={async path => {
                                 setProfile(current => current?.id === profile.id ? { ...current, resume_url: path } : current);

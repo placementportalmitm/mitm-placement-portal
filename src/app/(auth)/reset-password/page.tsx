@@ -62,8 +62,8 @@ export default function ResetPassword() {
     }
 
     return (
-        <main className="flex min-h-screen items-center justify-center bg-gray-50 p-4 text-gray-900">
-            <section className="w-full max-w-md space-y-5 rounded-2xl border border-gray-100 bg-white p-8 shadow-sm">
+        <main className="w-full max-w-sm text-slate-950">
+            <section className="w-full space-y-5">
                 <h1 className="text-2xl font-bold">Reset password</h1>
                 {done ? <p role="status">Password changed. Sign in with your new password.</p>
                     : account === undefined ? <p role="status">Checking your link…</p>

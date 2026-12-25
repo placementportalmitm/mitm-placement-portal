@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PanelLoading } from "@/components/panel-loading";
 import { useEffect, useState } from "react";
 import { InterviewDetails } from "./interview-details";
 import { supabase } from "@/lib/supabase";
@@ -8,8 +10,9 @@ import { activeInterviews, eventTitle, finalStages, formatInterviewTime, formatS
 import type { StudentDrive } from "./drive-details";
 import { feedbackResults, type DriveFeedback } from "@/lib/drive-feedback";
 import { FeedbackEditor, StudentFeedback } from "./drive-feedback";
-import { MockInterview } from "./mock-interview";
 import { ProjectReviewButton } from "./project-review";
+
+const MockInterview = dynamic(() => import("./mock-interview").then(m => m.MockInterview), { loading: PanelLoading });
 
 type Props = {
     studentId: string;

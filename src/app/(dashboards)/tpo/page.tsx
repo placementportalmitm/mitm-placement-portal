@@ -1,25 +1,30 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PanelLoading } from "@/components/panel-loading";
 import { useState, useEffect, useCallback } from "react";
-import { PlacementDiscipline } from "@/components/placement-discipline";
 import { supabase } from "@/lib/supabase";
 import { DocumentDownload } from "@/components/student-document";
-import { MarksReview, type AcademicRecord } from "@/components/marks-review";
-import { TpoFeedback } from "@/components/tpo-feedback";
-import { TpoAnalytics } from "@/components/tpo-analytics";
-import { TpoSupport } from "@/components/tpo-support";
-import { TpoReports } from "@/components/tpo-reports";
-import { GraduationBatches } from "@/components/graduation-batches";
+import type { AcademicRecord } from "@/components/marks-review";
 import { batchLabel } from "@/lib/placement-report";
-import { TpoAnnouncements } from "@/components/tpo-announcements";
-import { TpoRulebook } from "@/components/tpo-rulebook";
 import { academicFields } from "@/lib/student-documents";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
-import { TpoEligibility } from "@/components/tpo-eligibility";
-import { TpoDrives, readTpoDrives } from "@/components/tpo-drives";
+import { readTpoDrives } from "@/lib/read-tpo-drives";
 import type { TpoDrive } from "@/lib/tpo-drives";
 import { getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
+
+const PlacementDiscipline = dynamic(() => import("@/components/placement-discipline").then(m => m.PlacementDiscipline), { loading: PanelLoading });
+const MarksReview = dynamic(() => import("@/components/marks-review").then(m => m.MarksReview), { loading: PanelLoading });
+const TpoFeedback = dynamic(() => import("@/components/tpo-feedback").then(m => m.TpoFeedback), { loading: PanelLoading });
+const TpoAnalytics = dynamic(() => import("@/components/tpo-analytics").then(m => m.TpoAnalytics), { loading: PanelLoading });
+const TpoSupport = dynamic(() => import("@/components/tpo-support").then(m => m.TpoSupport), { loading: PanelLoading });
+const TpoReports = dynamic(() => import("@/components/tpo-reports").then(m => m.TpoReports), { loading: PanelLoading });
+const GraduationBatches = dynamic(() => import("@/components/graduation-batches").then(m => m.GraduationBatches), { loading: PanelLoading });
+const TpoAnnouncements = dynamic(() => import("@/components/tpo-announcements").then(m => m.TpoAnnouncements), { loading: PanelLoading });
+const TpoRulebook = dynamic(() => import("@/components/tpo-rulebook").then(m => m.TpoRulebook), { loading: PanelLoading });
+const TpoEligibility = dynamic(() => import("@/components/tpo-eligibility").then(m => m.TpoEligibility), { loading: PanelLoading });
+const TpoDrives = dynamic(() => import("@/components/tpo-drives").then(m => m.TpoDrives), { loading: PanelLoading });
 
 interface Recruiter {
     id: string;
@@ -197,51 +202,44 @@ export default function TPODashboard() {
         [s.usn, s.full_name].some(value => value?.toLowerCase().includes(search)));
 
     return (
-        <div className="min-h-screen bg-gray-50 p-6 md:p-10">
+        <div className="min-h-screen bg-slate-50 px-4 py-6 md:p-8">
             <div className="max-w-7xl mx-auto space-y-6">
 
                 {/* Header */}
                 <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-wrap gap-3 justify-between items-center">
                     <div>
                         <h1 className="text-3xl font-bold text-gray-900">Placement Officer Portal</h1>
-                        <p className="text-sm text-gray-500 mt-1">Master administration dashboard</p>
+                        <p className="text-sm text-gray-500 mt-1">Manage recruitment and student support</p>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
                         <span className="bg-purple-100 text-purple-800 px-4 py-2 rounded-lg font-bold text-sm">TPO Admin</span>
                         <button onClick={handleLogout} className="px-4 py-2 bg-gray-100 hover:bg-red-50 text-red-600 text-sm font-bold rounded-lg transition">Logout</button>
                     </div>
                 </div>
 
-                {/* Tab Navigation */}
-                <div className="flex flex-wrap gap-4 border-b border-gray-200">
-                    <button onClick={() => setActiveTab("recruiters")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "recruiters" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Recruiters ({pendingRecruiters.length} Pending)
-                    </button>
-                    <button onClick={() => setActiveTab("students")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "students" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Student Directory
-                    </button>
-                    <button onClick={() => { setRosterJobId(null); setActiveTab("jobs"); }} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "jobs" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Campus Drives
-                    </button>
-                    <button onClick={() => setActiveTab("announcements")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "announcements" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Announcements
-                    </button>
-                    <button onClick={() => setActiveTab("support")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "support" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Placement support
-                    </button>
-                    <button onClick={() => setActiveTab("analytics")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "analytics" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Placement analytics
-                    </button>
-                    <button onClick={() => setActiveTab("reports")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "reports" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Placement reports
-                    </button>
-                    <button onClick={() => setActiveTab("rulebook")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "rulebook" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Rulebook
-                    </button>
-                    <button onClick={() => setActiveTab("feedback")} className={`pb-3 px-2 font-bold text-sm border-b-2 transition ${activeTab === "feedback" ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-                        Feedback
-                    </button>
-                </div>
+                <nav aria-label="Placement sections" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1.5 sm:grid-cols-3 lg:flex lg:flex-wrap">
+                    {([
+                        ["recruiters", `Recruiters (${pendingRecruiters.length} Pending)`],
+                        ["students", "Student Directory"],
+                        ["jobs", "Campus Drives"],
+                        ["announcements", "Announcements"],
+                        ["support", "Placement support"],
+                        ["analytics", "Placement analytics"],
+                        ["reports", "Placement reports"],
+                        ["rulebook", "Rulebook"],
+                        ["feedback", "Feedback"],
+                    ] as const).map(([key, name]) => (
+                        <button key={key} aria-pressed={activeTab === key}
+                            onClick={() => {
+                                if (key === "jobs") setRosterJobId(null);
+                                setActiveTab(key);
+                            }}
+                            className={`min-h-11 rounded-lg px-2.5 py-2 text-sm font-semibold transition ${activeTab === key
+                                ? "bg-indigo-700 text-white" : "text-slate-700 hover:bg-indigo-50"}`}>
+                            {name}
+                        </button>
+                    ))}
+                </nav>
 
                 {activeTab === "support" && <TpoSupport directory={usn => {
                     setStudentSearch(usn || ""); setSuspendedOnly(false); setActiveTab("students");

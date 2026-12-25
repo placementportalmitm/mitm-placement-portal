@@ -1,11 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PanelLoading } from "@/components/panel-loading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { skillCoverage } from "@/lib/skill-matching";
 import { labels, type Signal } from "@/lib/placement-support";
-import { SkillGap } from "./skill-gap";
 import type { StudentDrive } from "./drive-details";
+
+const SkillGap = dynamic(() => import("./skill-gap").then(m => m.SkillGap), { loading: PanelLoading });
 
 type Panel = { request: string | null; skill: string | null; signals: Pick<Signal, "key" | "version" | "job" | "kind" | "message">[] };
 type Props = { jobs: StudentDrive[]; profileSkills: string; studentId: string; edit: () => void; reveal: () => void };

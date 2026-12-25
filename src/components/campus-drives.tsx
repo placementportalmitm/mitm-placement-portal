@@ -1,8 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PanelLoading } from "@/components/panel-loading";
 import { useId, useState } from "react";
-import { SkillGap } from "./skill-gap";
-import { ResumeAnalysis } from "./resume-analysis";
 import { stageNames } from "@/lib/application-history";
 import { applicationBlockReason, type StudentAcademics } from "@/lib/drive-eligibility";
 import { acceptsApplications, filterDrives, initialDriveFilters, packageError, type DriveFilters } from "@/lib/drive-search";
@@ -10,6 +10,9 @@ import type { Acceptance } from "@/lib/placement-rules";
 import { useDriveBookmarks } from "@/lib/use-drive-bookmarks";
 import { DriveDetails, type StudentDrive } from "./drive-details";
 import { ApplyWithRules } from "./placement-rules";
+
+const SkillGap = dynamic(() => import("./skill-gap").then(m => m.SkillGap), { loading: PanelLoading });
+const ResumeAnalysis = dynamic(() => import("./resume-analysis").then(m => m.ResumeAnalysis), { loading: PanelLoading });
 
 type Props = {
     jobs: StudentDrive[];

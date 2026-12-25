@@ -60,26 +60,28 @@ export default function Login() {
     // Don't show login form while checking for existing session to prevent flash
     if (checkingSession) {
         return (
-            <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+            <div role="status">
                 <p className="text-gray-500">Loading...</p>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8">
-            <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
-                <div className="text-center mb-8">
-                    <h2 className="text-3xl font-extrabold text-gray-900">Welcome Back</h2>
-                    <p className="text-sm text-gray-500 mt-2">Log in to the MITM Placement Portal</p>
+        <main className="w-full max-w-sm text-slate-950">
+            <div className="w-full">
+                <div className="mb-7">
+                    <h1 className="text-3xl font-bold tracking-tight">Welcome back</h1>
+                    <p className="text-sm text-gray-500 mt-2">Log in to your placement dashboard.</p>
                 </div>
 
-                <form onSubmit={handleLogin} className="space-y-5" autoComplete="off">
+                <form onSubmit={handleLogin} className="space-y-5">
                     <div>
-                        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="new-password" className="appearance-none rounded-md relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+                        <label className="mb-2 block text-sm font-semibold" htmlFor="email">Email address</label>
+                        <input id="email" name="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="username" className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-950 placeholder-slate-500 focus:border-indigo-600" />
                     </div>
                     <div>
-                        <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="new-password" className="appearance-none rounded-md relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+                        <label className="mb-2 block text-sm font-semibold" htmlFor="password">Password</label>
+                        <input id="password" name="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" autoComplete="current-password" className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-950 placeholder-slate-500 focus:border-indigo-600" />
                     </div>
 
                     <div className="text-right text-sm">
@@ -87,7 +89,7 @@ export default function Login() {
                     </div>
                     {error && <div role="alert" className="text-sm text-red-600 font-medium">{error}</div>}
 
-                    <button type="submit" disabled={loading} className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400">
+                    <button type="submit" disabled={loading} className="w-full rounded-lg bg-indigo-700 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60">
                         {loading ? "Logging in..." : "Log in"}
                     </button>
                 </form>
@@ -97,6 +99,6 @@ export default function Login() {
                     <Link href="/register" className="text-indigo-600 hover:text-indigo-500 font-medium">Register here</Link>
                 </div>
             </div>
-        </div>
+        </main>
     );
 }

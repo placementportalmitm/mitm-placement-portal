@@ -1,28 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { readTpoDrives } from "@/lib/read-tpo-drives";
 import { ManageDrive } from "./manage-drive";
 import { DriveMonitor } from "./drive-monitor";
 import { supabase } from "@/lib/supabase";
 import { formatStageTime } from "@/lib/application-history";
-import { actionLabels, actionsFor, driveState, managementFields, type ManagedDrive } from "@/lib/drive-management";
+import { actionLabels, actionsFor, driveState, type ManagedDrive } from "@/lib/drive-management";
 import { useDriveClock } from "@/lib/use-drive-clock";
 import {
     assignmentOptions, changeFields, historyLabels, newDrive,
     type Assignee, type HistoryEntry, type TpoDrive, type TpoDriveAction,
 } from "@/lib/tpo-drives";
-
-export async function readTpoDrives() {
-    const jobs: TpoDrive[] = [];
-    const limit = 250;
-    for (;;) {
-        const { data, count, error } = await supabase.from("jobs")
-            .select(managementFields + ",recruiter_id,recruiters(company_name,full_name)", { count: "exact" })
-            .order("created_at", { ascending: false }).order("id").range(jobs.length, jobs.length + limit - 1);
-        if (error || !data || count == null) throw Error("Campus drives unavailable.");
-        jobs.push(...data as unknown as TpoDrive[]);
-        if (jobs.length === count && new Set(jobs.map(job => job.id)).size === count) return jobs;
-        if (!data.length || jobs.length >= count) throw Error("Drive list changed while loading.");
-    }
-}
 
 function valueFor(key: string, value: unknown) {
     if (value == null) return "—";
