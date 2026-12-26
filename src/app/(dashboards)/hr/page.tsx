@@ -9,7 +9,8 @@ import { useFeedback } from "@/components/portal-feedback";
 import { DashboardLoading, Skeleton } from "@/components/panel-loading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
-import { actionLabels, actionsFor, branches as BRANCHES, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
+import { BranchChoices } from "@/components/branch-choices";
+import { actionLabels, actionsFor, driveState, managementFields, type DriveAction, type ManagedDrive as Job } from "@/lib/drive-management";
 import type { Application } from "@/lib/applicant-search";
 import { formatStageTime, fromCampusInput, type Interview } from "@/lib/application-history";
 import { getDashboardPath } from "@/lib/portal-access";
@@ -86,7 +87,7 @@ export default function HRDashboard() {
     const [minCgpa, setMinCgpa] = useState("7.0");
     const [maxBacklogs, setMaxBacklogs] = useState("0");
     const [deadline, setDeadline] = useState("");
-    const [allowedDepartments, setAllowedDepartments] = useState<string[]>(BRANCHES);
+    const [allowedDepartments, setAllowedDepartments] = useState<string[]>([]);
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -137,6 +138,7 @@ export default function HRDashboard() {
                     applicantRequest.current++;
                     openDrive.current = null;
                     setManaging(null);
+                    setAllowedDepartments([]);
                     setJobTitle("");
                     setJobDesc("");
                     setRequiredSkills("");
@@ -253,6 +255,7 @@ export default function HRDashboard() {
                 setLocation("");
                 setCtc("");
                 setDeadline("");
+                setAllowedDepartments([]);
                 setReceipt(embedding ? "Campus drive published." : "Campus drive published. AI matching is currently unavailable.");
                 if (window.location.hash === "#new") returnTo("");
                 await fetchHRData();
@@ -576,23 +579,7 @@ export default function HRDashboard() {
                                     </div>
 
                                     <div className="col-span-1 md:col-span-2">
-                                        <label className="block text-sm font-medium text-gray-700 mb-2">Allowed Branches</label>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                            {BRANCHES.map(dept => (
-                                                <label key={dept} className="flex items-center gap-2 text-sm text-gray-900 bg-gray-50 px-3 py-2 rounded-md border border-gray-200 cursor-pointer hover:bg-gray-100 transition">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={allowedDepartments.includes(dept)}
-                                                        onChange={(e) => {
-                                                            if (e.target.checked) setAllowedDepartments(prev => [...prev, dept]);
-                                                            else setAllowedDepartments(prev => prev.filter(d => d !== dept));
-                                                        }}
-                                                        className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 h-4 w-4"
-                                                    />
-                                                    {dept}
-                                                </label>
-                                            ))}
-                                        </div>
+                                        <BranchChoices selected={allowedDepartments} onChange={setAllowedDepartments}/>
                                     </div>
                                 </div>
 

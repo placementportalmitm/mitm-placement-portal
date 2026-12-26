@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { JobDescriptionGenerator } from "./job-description-generator";
 import { supabase } from "@/lib/supabase";
-import { actionLabels, branches, deadlineError, type DriveAction, type ManagedDrive } from "@/lib/drive-management";
+import { BranchChoices } from "./branch-choices";
+import { actionLabels, deadlineError, type DriveAction, type ManagedDrive } from "@/lib/drive-management";
 import { formatStageTime, fromCampusInput, toCampusInput } from "@/lib/application-history";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { parseSkills } from "@/lib/skill-matching";
@@ -30,7 +31,7 @@ function DriveFields({ job, tpo }: Pick<Props, "job" | "tpo">) {
     const [title, setTitle] = useState(job.title);
     const [description, setDescription] = useState(job.description ?? "");
     const [skills, setSkills] = useState(job.required_skills?.join(", ") ?? "");
-    const choices = Array.from(new Set([...branches, ...(tpo?.branches ?? []), ...(job.allowed_departments ?? [])]));
+    const [selected, setSelected] = useState(job.allowed_departments ?? []);
     return <>
         <label className="block">Job title<input className={field} name="title" required maxLength={180} value={title} onChange={e => setTitle(e.target.value)} /></label>
         <label className="block">Work location<input className={field} name="location" required maxLength={180} defaultValue={job.location ?? ""} /></label>
@@ -51,12 +52,8 @@ function DriveFields({ job, tpo }: Pick<Props, "job" | "tpo">) {
             <label>Minimum CGPA<input className={field} name="cgpa" required type="number" min="0" max="10" step="0.01" defaultValue={job.min_cgpa} /></label>
             <label>Maximum active backlogs<input className={field} name="backlogs" required type="number" min="0" max="20" defaultValue={job.max_backlogs_allowed} /></label>
         </div>
-        <fieldset className="space-y-1">
-            <legend className="mb-1">Eligible branches</legend>
-            {choices.map(name => <label key={name} className="flex gap-2 py-1 font-normal">
-                <input name="branch" type="checkbox" className="size-4 accent-indigo-600" value={name} defaultChecked={job.allowed_departments?.includes(name)} />{name}
-            </label>)}
-        </fieldset>
+        <BranchChoices selected={selected} onChange={setSelected}
+            existing={[...(tpo?.branches ?? []), ...(job.allowed_departments ?? [])]}/>
         {job.revision > 0 && <p className="text-xs font-normal leading-5 text-slate-600">Eligibility changes apply to new applications. Existing applicants keep their stages. Changing the job description recalculates AI matches.</p>}
     </>;
 }

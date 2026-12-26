@@ -17,10 +17,6 @@ export type ManagedDrive = {
 };
 
 export const managementFields = "id,title,description,location,ctc_lpa,tier,min_cgpa,max_backlogs_allowed,required_skills,allowed_departments,deadline,is_active,revision,cancelled_at,cancellation_reason";
-export const branches = [
-    "Information Science and Engineering", "Computer Science and Engineering",
-    "Electronics and Communication", "Mechanical Engineering",
-];
 
 export function driveState(job: Pick<ManagedDrive, "is_active" | "deadline" | "cancelled_at">, now: number) {
     if (job.cancelled_at) return "Cancelled";

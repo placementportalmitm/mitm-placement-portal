@@ -3,6 +3,7 @@
 import { PortalFrame, Empty } from "@/components/portal-frame";
 import { useFeedback, OfferConfirmation } from "@/components/portal-feedback";
 import { DashboardLoading } from "@/components/panel-loading";
+import { programmeGroups, programmes, semesterCount } from "@/lib/programmes";
 import { usePortalRoute, visit } from "@/components/portal-navigation";
 import { studentNav, studentSection, StudentHome, AgentBar } from "@/components/student-home";
 import { BriefcaseBusiness, PencilLine } from "lucide-react";
@@ -149,8 +150,11 @@ export default function StudentDashboard() {
     const [fullName, setFullName] = useState("");
     const [usn, setUsn] = useState("");
     const [phoneNumber, setPhoneNumber] = useState("");
-    const [branch, setBranch] = useState("Information Science and Engineering");
-    const [semester, setSemester] = useState("6");
+    const [branch, setBranch] = useState("");
+    const [semester, setSemester] = useState("");
+    const savedBranch = profile?.branch || profile?.department;
+    const programme = programmes.find(p => p.value === branch);
+    const semesters = semesterCount(branch);
     const [cgpa, setCgpa] = useState("");
     const [activeBacklogs, setActiveBacklogs] = useState("0");
     const [skillsText, setSkillsText] = useState("");
@@ -168,6 +172,8 @@ export default function StudentDashboard() {
         fullName: !VALIDATION.fullName.test(fullName),
         phone: !VALIDATION.phone.test(phoneNumber),
         usn: !VALIDATION.usn.test(usn),
+        branch: !branch.trim(),
+        semester: !semester || Number(semester) > semesters,
         cgpa: !VALIDATION.cgpa.test(cgpa),
         backlogs: !VALIDATION.backlogs.test(activeBacklogs),
         tenth: !VALIDATION.percentage.test(tenthPercentage),
@@ -240,8 +246,8 @@ export default function StudentDashboard() {
         setFullName(studentData?.full_name || "");
         setUsn(studentData?.usn || "");
         setPhoneNumber(studentData?.phone_number || "");
-        setBranch(studentData?.branch || studentData?.department || "Information Science and Engineering");
-        setSemester(studentData?.current_semester?.toString() || "6");
+        setBranch(studentData?.branch || studentData?.department || "");
+        setSemester(studentData?.current_semester?.toString() || "");
         setCgpa(studentData?.cgpa?.toString() || "");
         setActiveBacklogs(studentData?.active_backlogs?.toString() || "0");
         setSkillsText(studentData?.extracted_skills_text || "");
@@ -325,7 +331,7 @@ export default function StudentDashboard() {
         e.preventDefault();
 
         // Mark all fields touched so any remaining errors become visible
-        setTouched({ fullName: true, phone: true, usn: true, cgpa: true, backlogs: true, tenth: true, twelfth: true });
+        setTouched({ fullName: true, phone: true, usn: true, branch: true, semester: true, cgpa: true, backlogs: true, tenth: true, twelfth: true });
 
         if (hasErrors) {
             notify("Please fix the highlighted errors before saving.");
@@ -701,42 +707,56 @@ export default function StudentDashboard() {
                                 <FieldError show={!!touched.usn && errors.usn} msg={VALIDATION.usn.hint} />
                             </div>
 
-                            {/* Branch */}
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Branch / Department</label>
-                                <select value={branch} onChange={(e) => setBranch(e.target.value)} className={inputOk}>
-                                    <option value="Information Science and Engineering">Information Science & Engineering</option>
-                                    <option value="Computer Science and Engineering">Computer Science & Engineering</option>
-                                    <option value="Electronics and Communication">Electronics & Communication</option>
-                                    <option value="Mechanical Engineering">Mechanical Engineering</option>
+                            <div className="min-w-0">
+                                <label htmlFor="student-branch" className="block text-sm font-medium text-gray-700">Branch / Department</label>
+                                <select id="student-branch" required value={branch}
+                                    aria-describedby={programme ? "programme-name" : undefined}
+                                    onBlur={() => markTouched("branch")}
+                                    onChange={e => {
+                                        const next = e.target.value;
+                                        setBranch(next);
+                                        if (Number(semester) > semesterCount(next)) {
+                                            setSemester("");
+                                            markTouched("semester");
+                                        }
+                                    }} className={touched.branch && errors.branch ? inputErr : inputOk}>
+                                    <option value="" disabled>Select a programme</option>
+                                    {savedBranch && !programmes.some(p => p.value === savedBranch) &&
+                                        <option value={savedBranch}>Saved · {savedBranch}</option>}
+                                    {programmeGroups.map(group => <optgroup key={group.name} label={group.name}>
+                                        {group.programmes.map(p => <option key={p.value} value={p.value} title={p.label ?? p.value}>
+                                            {p.short}
+                                        </option>)}
+                                    </optgroup>)}
                                 </select>
+                                {programme && <p id="programme-name" className="mt-1 text-xs leading-5 text-slate-600">
+                                    {programme.label ?? programme.value}
+                                </p>}
+                                <FieldError show={!!touched.branch && errors.branch} msg="Choose your programme." />
                             </div>
 
-                            {/* Current Semester — 1st through 8th */}
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Current Semester</label>
-                                <select value={semester} onChange={(e) => setSemester(e.target.value)} className={inputOk}>
-                                    <option value="1">1st Semester</option>
-                                    <option value="2">2nd Semester</option>
-                                    <option value="3">3rd Semester</option>
-                                    <option value="4">4th Semester</option>
-                                    <option value="5">5th Semester</option>
-                                    <option value="6">6th Semester</option>
-                                    <option value="7">7th Semester</option>
-                                    <option value="8">8th Semester</option>
+                            <div className="min-w-0">
+                                <label htmlFor="student-semester" className="block text-sm font-medium text-gray-700">Current Semester</label>
+                                <select id="student-semester" required value={errors.semester ? "" : semester}
+                                    onBlur={() => markTouched("semester")} onChange={e => setSemester(e.target.value)}
+                                    className={touched.semester && errors.semester ? inputErr : inputOk}>
+                                    <option value="" disabled>Select a semester</option>
+                                    {["1st","2nd","3rd","4th","5th","6th","7th","8th"].slice(0, semesters).map((label, index) =>
+                                        <option key={label} value={index + 1}>{label} Semester</option>)}
                                 </select>
+                                <FieldError show={!!touched.semester && errors.semester} msg="Choose a semester for this programme." />
                             </div>
 
                             <div>
                                 {profile?.graduation_year ? <>
                                     <p className="text-sm font-medium text-gray-700">Graduating batch</p>
                                     <p className="mt-2 font-semibold text-indigo-800">{batchLabel(profile.graduation_year)} · {profile.graduation_year}</p>
-                                    <p className="mt-1 text-xs text-gray-600">Contact the TPO for corrections.</p>
+                                    <p className="mt-1 text-xs text-gray-600">Assigned by the TPO. Contact the placement office for corrections.</p>
                                 </> : <>
                                     <label htmlFor="expected-year" className="block text-sm font-medium text-gray-700">Expected graduation year</label>
                                     <input id="expected-year" required name="expected_graduation_year" inputMode="numeric" maxLength={4}
                                         defaultValue={profile?.expected_graduation_year ?? ""} placeholder="e.g. 2027" className={inputOk} />
-                                    <p className="mt-1 text-xs text-gray-600">Your TPO confirms the official batch for reports.</p>
+                                    <p className="mt-1 text-xs text-gray-600">Enter the year you expect to graduate. Your TPO confirms the official batch.</p>
                                 </>}
                             </div>
 
