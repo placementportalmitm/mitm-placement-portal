@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
 import { BarChart3, BriefcaseBusiness, CalendarClock, CalendarDays, CheckCircle2, CirclePause, FileBadge, House, MapPin, Plus, SlidersHorizontal, XCircle } from "lucide-react";
+import { usePortalRoute, visit, returnTo } from "@/components/portal-navigation";
 import { PortalFrame, Welcome, Metrics, Empty, type Destination } from "@/components/portal-frame";
 import { useFeedback } from "@/components/portal-feedback";
 import { DashboardLoading, Skeleton } from "@/components/panel-loading";
@@ -50,10 +51,17 @@ export default function HRDashboard() {
 
     const [managing, setManaging] = useState<{ job: Job; action: DriveAction } | null>(null);
     const [receipt, setReceipt] = useState("");
-    const [selectedJob, setSelectedJob] = useState<Job | null>(null);
-    const [calendar, setCalendar] = useState(false);
-    const [analyticsDrive, setAnalyticsDrive] = useState<string | null>(null);
-    const [attendanceDrive, setAttendanceDrive] = useState<string | null>(null);
+    const route = usePortalRoute(!fetching && !!profile);
+    const [view, driveId] = route.split("/");
+    const approved = !!profile && hasRecruiterApproval(profile);
+    const drive = approved && driveId ? jobs.find(job => job.id === driveId) : undefined;
+    const selectedJob = view === "applicants" ? drive : undefined;
+    const attendanceDrive = view === "attendance" ? drive?.id : undefined;
+    const analyticsDrive = approved && view === "analytics" ? drive?.id ?? "" : null;
+    const calendar = approved && view === "calendar";
+    const historyOpen = approved && view === "history";
+    const showNewJobForm = approved && view === "new";
+    const [loadedDrive, setLoadedDrive] = useState<string | null>(null);
     const [applicants, setApplicants] = useState<Application[]>([]);
     const [loadingApplicants, setLoadingApplicants] = useState(false);
     const [applicantsError, setApplicantsError] = useState(false);
@@ -62,7 +70,6 @@ export default function HRDashboard() {
     const recruiterId = useRef<string | null>(null);
 
     const [offerModalApp, setOfferModalApp] = useState<Application | null>(null);
-    const [historyOpen, setHistoryOpen] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
     const [issuedCount, setIssuedCount] = useState(0);
 
@@ -70,7 +77,6 @@ export default function HRDashboard() {
     const [companyName, setCompanyName] = useState("");
     const [companyWebsite, setCompanyWebsite] = useState("");
     const [designation, setDesignation] = useState("");
-    const [showNewJobForm, setShowNewJobForm] = useState(false);
     const [jobTitle, setJobTitle] = useState("");
     const [jobDesc, setJobDesc] = useState("");
     const [requiredSkills, setRequiredSkills] = useState("");
@@ -86,7 +92,6 @@ export default function HRDashboard() {
     const [error, setError] = useState<string | null>(null);
 
     const fetchHRData = useCallback(async () => {
-        setFetching(true);
         const { data: authData } = await supabase.auth.getUser();
 
         if (!authData.user) {
@@ -126,23 +131,20 @@ export default function HRDashboard() {
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
             (event, session) => {
                 // Returning from a résumé tab must not discard the filters or confirmation.
-                if (session && event === "SIGNED_IN" && recruiterId.current === session.user.id) return;
+                if (session && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && recruiterId.current === session.user.id) return;
                 if (recruiterId.current !== (session?.user.id ?? null)) {
                     recruiterId.current = session?.user.id ?? null;
                     applicantRequest.current++;
                     openDrive.current = null;
-                    setSelectedJob(null);
                     setManaging(null);
-                    setShowNewJobForm(false);
                     setJobTitle("");
                     setJobDesc("");
                     setRequiredSkills("");
                     setReceipt("");
-                    setAnalyticsDrive(null);
-                    setAttendanceDrive(null);
-                    setCalendar(false);
-                    setHistoryOpen(false);
                     setApplicants([]);
+                    setLoadedDrive(null);
+                    setImportOpen(false);
+                    setFetching(true);
                     setOfferModalApp(null);
                     setProfile(null);
                     setJobs([]);
@@ -163,7 +165,7 @@ export default function HRDashboard() {
 
     const handleLogout = async () => {
         await supabase.auth.signOut();
-        router.push("/login");
+        router.replace("/login");
     };
 
     const handleSaveProfile = async (e: React.FormEvent) => {
@@ -241,7 +243,6 @@ export default function HRDashboard() {
             if (insertError) {
                 setError(insertError.message);
                 if (insertError.code === "PHR01") {
-                    setShowNewJobForm(false);
                     await fetchHRData();
                 }
             }
@@ -253,7 +254,7 @@ export default function HRDashboard() {
                 setCtc("");
                 setDeadline("");
                 setReceipt(embedding ? "Campus drive published." : "Campus drive published. AI matching is currently unavailable.");
-                setShowNewJobForm(false);
+                if (window.location.hash === "#new") returnTo("");
                 await fetchHRData();
             }
         } catch (err) {
@@ -263,7 +264,7 @@ export default function HRDashboard() {
         setLoading(false);
     };
 
-    const fetchApplicants = async (job: Job, preserveFilters = false) => {
+    const fetchApplicants = useCallback(async (job: Job, preserveFilters = false) => {
         // A late response from a bulk action or disconnected channel must never
         // replace the board just opened for a different drive.
         if (preserveFilters && openDrive.current !== job.id) return;
@@ -271,7 +272,7 @@ export default function HRDashboard() {
         if (!preserveFilters) {
             setIssuedCount(0);
             openDrive.current = job.id;
-            setSelectedJob(job);
+            setLoadedDrive(job.id);
             setApplicants([]);
             setLoadingApplicants(true);
             setApplicantsError(false);
@@ -284,7 +285,6 @@ export default function HRDashboard() {
             if (request !== applicantRequest.current) return;
             if (jobError || !latest) throw new Error("Drive unavailable");
             if (latest.revision !== job.revision) {
-                setSelectedJob(latest);
                 setJobs(current => current.map(row => row.id === job.id ? latest : row));
             }
             // Load all pages before enabling "select all". The final ID tie-break
@@ -316,7 +316,27 @@ export default function HRDashboard() {
         } finally {
             if (request === applicantRequest.current) setLoadingApplicants(false);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        const invalidate = () => {
+            applicantRequest.current++;
+            openDrive.current = null;
+        };
+        queueMicrotask(() => {
+            if (!active) return;
+            setImportOpen(false);
+            setOfferModalApp(null);
+            setManaging(null);
+            if (selectedJob) void fetchApplicants(selectedJob);
+            else setLoadedDrive(null);
+        });
+        return () => {
+            active = false;
+            invalidate();
+        };
+    }, [selectedJob, fetchApplicants]);
 
     const live = useDriveUpdates(selectedJob && profile && hasRecruiterApproval(profile) ? selectedJob.id : null,
         async () => { if (selectedJob) await fetchApplicants(selectedJob, true); });
@@ -353,7 +373,6 @@ export default function HRDashboard() {
 
     if (fetching) return <DashboardLoading/>;
     if (profile) {
-        const approved = hasRecruiterApproval(profile);
         type View = "home"|"calendar"|"history"|"analytics"|"new";
         const links: Destination<View>[] = [
             {key:"home",name:"Campus Drives",short:"Drives",icon:House,group:"Recruitment"},
@@ -367,14 +386,7 @@ export default function HRDashboard() {
         const active:View = historyOpen?"history":calendar?"calendar":analyticsDrive!==null?"analytics":showNewJobForm?"new":"home";
         function navigate(view:View) {
             if ((!approved && view!=="home") || loading) return;
-            applicantRequest.current++;
-            openDrive.current=null;
-            setSelectedJob(null);
-            setAttendanceDrive(null);
-            setAnalyticsDrive(view==="analytics"?"":null);
-            setHistoryOpen(view==="history");
-            setCalendar(view==="calendar");
-            setShowNewJobForm(view==="new");
+            visit(view === "home" ? "" : view);
             setError(null);
             setReceipt("");
             window.scrollTo(0,0);
@@ -386,27 +398,27 @@ export default function HRDashboard() {
             items={links} active={active} select={navigate} logout={handleLogout}
             title={selectedJob?"Applicants":attendanceDrive?"Attendance":undefined}
             actions={approved?<span className="rv-green rv-verified"><CheckCircle2 size={15}/> Verified by TPO</span>:undefined}>
-            <div className="rv-page" key={selectedJob?.id||attendanceDrive||active}>
+            <div className="rv-page" key={route}>
                     {historyOpen && hasRecruiterApproval(profile) ? (
-                        <HROfferHistory key={profile.id} recruiterId={profile.id} onBack={() => setHistoryOpen(false)} />
+                        <HROfferHistory key={profile.id} recruiterId={profile.id} onBack={() => returnTo("")} />
                     ) : calendar && hasRecruiterApproval(profile) ? (
-                        <InterviewCalendar recruiterId={profile.id} onBack={() => setCalendar(false)} />
+                        <InterviewCalendar recruiterId={profile.id} onBack={() => returnTo("")} />
                     ) : attendanceDrive && hasRecruiterApproval(profile) ? (
-                        <DriveMonitor key={attendanceDrive} jobId={attendanceDrive} onBack={() => setAttendanceDrive(null)} />
+                        <DriveMonitor key={attendanceDrive} jobId={attendanceDrive} onBack={() => returnTo("")} />
                     ) : analyticsDrive !== null && hasRecruiterApproval(profile) ? (
-                        <RecruitmentAnalytics initialDrive={analyticsDrive} jobs={jobs} onBack={() => setAnalyticsDrive(null)} />
+                        <RecruitmentAnalytics initialDrive={analyticsDrive} jobs={jobs} onBack={() => returnTo("")} />
                     ) : selectedJob ? (
                         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                             <div className="p-6 border-b border-gray-100 flex flex-wrap gap-3 justify-between items-center bg-gray-50">
                                 <div>
-                                    <button onClick={() => { applicantRequest.current++; openDrive.current = null; setSelectedJob(null); }} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold mb-2 flex items-center gap-1">← Back to Drives</button>
+                                    <button onClick={() => returnTo("")} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold mb-2 flex items-center gap-1">← Back to Drives</button>
                                     <h2 className="text-xl font-bold text-gray-900">Applicants for {selectedJob.title}</h2>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-3">
                                     <span role="status" className={"text-xs font-semibold " + (live && !applicantsError ? "text-emerald-800" : "text-slate-600")}>
                                         {applicantsError ? "Refresh failed" : live ? "● Live updates" : "Checking every 30 seconds"}
                                     </span>
-                                    {!selectedJob.cancelled_at && hasRecruiterApproval(profile) && (
+                                    {!selectedJob.cancelled_at && loadedDrive === selectedJob.id && hasRecruiterApproval(profile) && (
                                         <button type="button" disabled={loadingApplicants || applicantsError}
                                             onClick={() => { setIssuedCount(0); setImportOpen(true); }}
                                             className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
@@ -423,7 +435,7 @@ export default function HRDashboard() {
                             {issuedCount > 0 && <p role="status" className="bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
                                 {issuedCount} {issuedCount === 1 ? "offer" : "offers"} issued. See Offer history for responses.
                             </p>}
-                            {loadingApplicants ? (
+                            {loadingApplicants || loadedDrive !== selectedJob.id ? (
                                 <Skeleton message="Loading applicants"/>
                             ) : applicantsError && !applicants.length ? (
                                 <div role="alert" className="p-12 text-center text-red-700">Could not load applicants. Please try again.</div>
@@ -502,15 +514,15 @@ export default function HRDashboard() {
                                                 </details>
                                             )}
                                             <div className="rv-job-actions">
-                                                <button className="rv-primary" onClick={()=>{void fetchApplicants(job);window.scrollTo(0,0);}}>View Applicants →</button>
+                                                <button className="rv-primary" disabled={!approved} onClick={() => visit("applicants/" + job.id)}>View Applicants →</button>
                                             {hasRecruiterApproval(profile) && (
-                                                <button type="button" onClick={() => setAttendanceDrive(job.id)}
+                                                <button type="button" onClick={() => visit("attendance/" + job.id)}
                                                     className="py-1 text-sm font-semibold text-teal-800 hover:underline">
                                                     Live attendance
                                                 </button>
                                             )}
                                             {hasRecruiterApproval(profile) && (
-                                                <button type="button" onClick={() => setAnalyticsDrive(job.id)}
+                                                <button type="button" onClick={() => visit("analytics/" + job.id)}
                                                     className="py-1 text-sm font-semibold text-indigo-700 hover:underline">
                                                     Drive analytics
                                                 </button>
@@ -528,7 +540,7 @@ export default function HRDashboard() {
                         <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
                             <div className="flex justify-between items-center mb-6">
                                 <h2 className="text-2xl font-bold text-gray-900">Post a Campus Drive</h2>
-                                <button onClick={() => setShowNewJobForm(false)} className="text-sm text-gray-500 hover:text-gray-900 font-medium">Cancel</button>
+                                <button onClick={() => returnTo("")} className="text-sm text-gray-500 hover:text-gray-900 font-medium">Cancel</button>
                             </div>
 
                             <form onSubmit={handlePostJob} className="space-y-6">
@@ -625,7 +637,7 @@ export default function HRDashboard() {
                         setReceipt(message);
                         void fetchHRData();
                     }} />}
-                {importOpen && selectedJob && (
+                {importOpen && selectedJob && loadedDrive === selectedJob.id && (
                     <FinalSelectionImport key={selectedJob.id} job={selectedJob} recruiter={profile}
                         onClose={() => setImportOpen(false)}
                         onIssued={count => {
@@ -634,7 +646,7 @@ export default function HRDashboard() {
                             void fetchApplicants(selectedJob, true);
                         }} />
                 )}
-                {offerModalApp && selectedJob && (
+                {offerModalApp && selectedJob && loadedDrive === selectedJob.id && (
                     <IssueOffer applicant={offerModalApp} recruiter={profile} job={selectedJob}
                         stale={!!selectedJob.cancelled_at || applicantsError || !applicants.some(row => row.id === offerModalApp.id && row.updated_at === offerModalApp.updated_at)}
                         onClose={() => setOfferModalApp(null)}

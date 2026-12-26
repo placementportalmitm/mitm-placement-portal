@@ -7,11 +7,8 @@
     font-size:14px;
     line-height:1.45;
 }
-/* Frame just the lettering in the original 1536 × 1024 lockup.
-   The full version also includes the designer's tagline. */
-.rv-brand {width:164px;aspect-ratio:1420/330;position:relative;overflow:hidden;flex:none;mix-blend-mode:multiply}
+.rv-brand {display:block;width:164px;height:auto;aspect-ratio:1420/330;flex:none}
 .rv-brand-full {aspect-ratio:1420/470}
-.rv-brand img {position:absolute;width:108.17%;max-width:none;height:auto;left:-4.225%;top:0;translate:0 -27.832%;filter:brightness(1.14)}
 .rv-app .lucide,.rv-access .lucide {stroke-width:1.85;flex:none}
 .rv-app :is(button,a,summary),.rv-access :is(button,a) {
     transition:background-color .18s,box-shadow .18s,color .18s,transform .16s var(--rv-ease),border-color .18s,opacity .18s;

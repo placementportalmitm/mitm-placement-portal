@@ -1,5 +1,6 @@
 "use client";
 
+import { openPanel } from "./portal-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { noticeTitles } from "@/lib/drive-management";
 import { placementNotice } from "@/lib/placement-suspensions";
@@ -79,7 +80,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
     }, [studentId, limit, unreadOnly]);
 
     const open = useCallback(() => {
-        if (!dialog.current?.open) dialog.current?.showModal();
+        openPanel(dialog.current, "notifications");
         void load();
     }, [load]);
 
@@ -183,7 +184,7 @@ export function NotificationCentre({ studentId, jobs, refresh, onRevealDrive }: 
             <span className="sr-only">Notifications</span>
             <span aria-live="polite" className={unread?"rv-count":"sr-only"}>{unread}<span className="sr-only"> unread</span></span>
         </button>
-        <dialog ref={dialog} aria-labelledby="inbox-heading" className="m-auto max-h-[88dvh] w-[min(94vw,34rem)] rounded-2xl bg-white text-sm text-slate-900 shadow-2xl backdrop:bg-slate-950/40">
+        <dialog data-panel="notifications" ref={dialog} aria-labelledby="inbox-heading" className="m-auto max-h-[88dvh] w-[min(94vw,34rem)] rounded-2xl bg-white text-sm text-slate-900 shadow-2xl backdrop:bg-slate-950/40">
             <div className="sticky top-0 z-10 space-y-4 border-b border-slate-200 bg-white px-5 pt-5 pb-3">
                 <div className="flex items-center justify-between gap-2">
                     <h2 id="inbox-heading" className="text-xl font-bold">Notification Centre</h2>

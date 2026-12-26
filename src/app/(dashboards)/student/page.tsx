@@ -3,7 +3,8 @@
 import { PortalFrame, Empty } from "@/components/portal-frame";
 import { useFeedback, OfferConfirmation } from "@/components/portal-feedback";
 import { DashboardLoading } from "@/components/panel-loading";
-import { studentNav, useStudentSection, StudentHome, AgentBar } from "@/components/student-home";
+import { usePortalRoute, visit } from "@/components/portal-navigation";
+import { studentNav, studentSection, StudentHome, AgentBar } from "@/components/student-home";
 import { BriefcaseBusiness, PencilLine } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { OfferCard } from "@/components/offer-history";
@@ -125,7 +126,14 @@ export default function StudentDashboard() {
     const sessionUser = useRef<string | null>(null);
     const [profile, setProfile] = useState<StudentProfile | null>(null);
     const [suspension, setSuspension] = useState<Suspension | null>(null);
-    const [isEditing, setIsEditing] = useState(false);
+    const route = usePortalRoute(!!profile && !fetching);
+    const isEditing = route === "edit-profile" || route === "professional-details";
+    const section = studentSection(route);
+    function finishEditing() {
+        if (!isEditing || location.hash !== "#" + route) return;
+        if (typeof history.state?.rvFrom === "string") history.back();
+        else visit("profile", true);
+    }
     const [jobs, setJobs] = useState<Job[]>([]);
     const [offers, setOffers] = useState<Offer[]>([]);
     const [now, setNow] = useDriveClock([...jobs, ...offers.map(o => ({ deadline: o.expires_at }))]);
@@ -228,6 +236,20 @@ export default function StudentDashboard() {
         return () => { current = false; };
     }, [overdue?.id, profile?.id, refreshActivity, now]);
 
+    const resetForm = useCallback((studentData: StudentProfile | null) => {
+        setFullName(studentData?.full_name || "");
+        setUsn(studentData?.usn || "");
+        setPhoneNumber(studentData?.phone_number || "");
+        setBranch(studentData?.branch || studentData?.department || "Information Science and Engineering");
+        setSemester(studentData?.current_semester?.toString() || "6");
+        setCgpa(studentData?.cgpa?.toString() || "");
+        setActiveBacklogs(studentData?.active_backlogs?.toString() || "0");
+        setSkillsText(studentData?.extracted_skills_text || "");
+        setTenthPercentage(studentData?.tenth_percentage?.toString() || "");
+        setTwelfthPercentage(studentData?.twelfth_percentage?.toString() || "");
+        setTouched({});
+    }, []);
+
     const fetchStudentData = useCallback(async () => {
         activityRequest.current++;
         setFetching(true);
@@ -259,23 +281,14 @@ export default function StudentDashboard() {
         if (sessionUser.current !== authData.user.id) return;
         setProfile(studentData ? { ...studentData, email: authData.user.email ?? "",
             correctionNote: correction?.error ? "Reload to see the TPO’s note." : correction?.data?.note } : null);
-        setFullName(studentData?.full_name || "");
-        setUsn(studentData?.usn || "");
-        setPhoneNumber(studentData?.phone_number || "");
-        setBranch(studentData?.branch || studentData?.department || "Information Science and Engineering");
-        setSemester(studentData?.current_semester?.toString() || "6");
-        setCgpa(studentData?.cgpa?.toString() || "");
-        setActiveBacklogs(studentData?.active_backlogs?.toString() || "0");
-        setSkillsText(studentData?.extracted_skills_text || "");
-        setTenthPercentage(studentData?.tenth_percentage?.toString() || "");
-        setTwelfthPercentage(studentData?.twelfth_percentage?.toString() || "");
+        resetForm(studentData);
 
         if (studentData) {
             const [gaps] = await Promise.all([loadProfileGaps(), refreshActivity(authData.user.id)]);
             setProfileGaps(gaps);
         }
         setFetching(false);
-    }, [router, refreshActivity]);
+    }, [resetForm, router, refreshActivity]);
 
     useEffect(() => {
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -293,7 +306,6 @@ export default function StudentDashboard() {
                     setProfile(null);
                     setFetching(true);
                     setDecision(null);
-                    setIsEditing(false);
                     setTouched({});
                 }
                 sessionUser.current = session.user.id;
@@ -306,7 +318,7 @@ export default function StudentDashboard() {
     const handleLogout = async () => {
         await disableAlerts().catch(() => undefined);
         await supabase.auth.signOut();
-        router.push("/login");
+        router.replace("/login");
     };
 
     const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -371,7 +383,7 @@ export default function StudentDashboard() {
             if (upsertError) throw new Error(upsertError.message);
             await discardUnusedUploads(replaced);
             await fetchStudentData();
-            setIsEditing(false);
+            finishEditing();
             window.scrollTo(0, 0);
             setTouched({});
             notify("Your profile has been saved.", "success");
@@ -451,7 +463,6 @@ export default function StudentDashboard() {
     const inputOk = `${inputBase} border-gray-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500`;
     const inputErr = `${inputBase} border-red-400 bg-red-50 focus:border-red-500 focus:ring-1 focus:ring-red-500`;
 
-    const section = useStudentSection(!!profile && !isEditing && !fetching);
     if (fetching) return <DashboardLoading/>;
 
     if (profileLoadError) return (
@@ -462,16 +473,13 @@ export default function StudentDashboard() {
 
     // --- VIEW 1: ACTIVE DASHBOARD ---
     if (profile && !isEditing) {
-        const edit = () => {
-            setIsEditing(true);
-            window.scrollTo(0, 0);
-        };
+        const edit = () => visit("edit-profile");
         const drives = (id?: string, eligible=false) => {
             setDriveFilters({...initialDriveFilters,status:eligible?"eligible":"all"});
-            window.location.assign(id ? "#drive-"+id : "#campus-drives");
+            visit(id ? "drive-"+id : "campus-drives");
         };
         return <PortalFrame agentDock role="Student Portal" name={profile.full_name} detail={profile.usn}
-            active={section} items={studentNav} select={key=>{ window.location.assign("#"+key); }} logout={handleLogout}
+            active={section} items={studentNav} select={key => visit(key === "overview" ? "" : key)} logout={handleLogout}
             actions={<>
                 <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
                 <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
@@ -559,10 +567,7 @@ export default function StudentDashboard() {
                             </div>
                         </div>
                     </div>
-                    <ProfessionalSummary value={profile.professional} onEdit={() => {
-                        setIsEditing(true);
-                        requestAnimationFrame(() => document.getElementById("professional-details")?.scrollIntoView());
-                    }} />
+                    <ProfessionalSummary value={profile.professional} onEdit={() => visit("professional-details")} />
                 </>}
                 {section==="placement-support" && (
                     <StudentSupport key={"support-" + profile.id} studentId={profile.id} jobs={jobs}
@@ -624,14 +629,14 @@ export default function StudentDashboard() {
 
     // --- VIEW 2: PROFILE FORM (with validation) ---
     return (
-        <div className="rv-setup min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+        <main id="workspace" tabIndex={-1} className="rv-setup min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl p-4 sm:p-8 border border-gray-100">
                 <div className="text-center mb-8 flex justify-between items-center pb-4 border-b">
                     <div>
                         <h2 className="text-2xl font-bold text-gray-900">{profile ? "Update Your Profile" : "Complete Your Profile"}</h2>
                         <p className="text-gray-500 mt-1 text-left text-sm">Your TPO verifies your CGPA, active backlogs and branch against your college record. Changing these details or your USN requires a new review.</p>
                     </div>
-                    {profile && <button onClick={() => { setIsEditing(false); window.scrollTo(0, 0); setTouched({}); void fetchStudentData(); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
+                    {profile && <button disabled={loading} onClick={() => { resetForm(profile); finishEditing(); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
                 </div>
 
                 <form onSubmit={handleSaveProfile} className="space-y-8" noValidate>
@@ -870,6 +875,6 @@ export default function StudentDashboard() {
                     </button>
                 </form>
             </div>
-        </div>
+        </main>
     );
 }

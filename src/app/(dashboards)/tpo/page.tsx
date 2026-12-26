@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
 import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronRight, ClipboardCheck, FileSpreadsheet, GraduationCap, HeartHandshake, House, Megaphone, MessagesSquare, Trophy, Users } from "lucide-react";
 import { DashboardLoading } from "@/components/panel-loading";
+import { usePortalRoute, visit, returnTo } from "@/components/portal-navigation";
 import { Empty, Metrics, PortalFrame, Welcome, type Destination } from "@/components/portal-frame";
 import { useFeedback } from "@/components/portal-feedback";
 import { BreakdownChart } from "@/components/breakdown-chart";
@@ -67,11 +68,16 @@ async function readStudentDirectory(): Promise<Student[]> {
     }
 }
 
+const sections = ["home", "recruiters", "students", "jobs", "feedback", "analytics", "announcements", "reports", "rulebook", "support"] as const;
+type Tab = typeof sections[number];
+
 export default function TPODashboard() {
     const notify = useFeedback();
     const router = useRouter();
     const [fetching, setFetching] = useState(true);
-    const [activeTab, setActiveTab] = useState<"home" | "recruiters" | "students" | "jobs" | "feedback" | "analytics" | "announcements" | "reports" | "rulebook" | "support">("home");
+    const route = usePortalRoute(!fetching);
+    const [key, driveId] = route.split("/");
+    const activeTab = key === "roster" || key === "monitor" ? "jobs" : sections.find(name => name === key) ?? "home";
 
     const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
     const [savingRecruiter, setSavingRecruiter] = useState(false);
@@ -83,10 +89,11 @@ export default function TPODashboard() {
     const [reviewNotice, setReviewNotice] = useState("");
     const [jobs, setJobs] = useState<TpoDrive[]>([]);
     const [jobsError, setJobsError] = useState(false);
-    const [rosterJobId, setRosterJobId] = useState<string | null>(null);
+
 
     useEffect(() => {
         let latestRequest = 0;
+        let currentUser: string | undefined;
         const load = async (userId: string, request: number) => {
             try {
                 const path = await getDashboardPath(userId);
@@ -114,7 +121,12 @@ export default function TPODashboard() {
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
             (_event, session) => {
                 const request = ++latestRequest;
-                setFetching(true);
+                if (!session || currentUser !== session.user.id) {
+                    currentUser = session?.user.id;
+                    setFetching(true);
+                    setReviewing(null);
+                    setDiscipline(null);
+                }
                 if (!session) {
                     router.replace("/login");
                     return;
@@ -131,7 +143,7 @@ export default function TPODashboard() {
 
     const handleLogout = async () => {
         await supabase.auth.signOut();
-        router.push("/login");
+        router.replace("/login");
     };
 
     const reviewRecruiter = async (id: string, approved: boolean) => {
@@ -205,7 +217,9 @@ export default function TPODashboard() {
 
     const pendingRecruiters = recruiters.filter(r => !hasRecruiterApproval(r));
     const verifiedRecruiters = recruiters.filter(hasRecruiterApproval);
-    const rosterJob = activeTab === "jobs" ? jobs.find(job => job.id === rosterJobId) : undefined;
+    const selectedDrive = activeTab === "jobs" ? jobs.find(job => job.id === driveId) : undefined;
+    const rosterJob = key === "roster" ? selectedDrive : undefined;
+    const monitor = key === "monitor" ? selectedDrive?.id : undefined;
     const branches = Array.from(new Set((students ?? []).map(s => s.branch?.trim() || s.department?.trim()).filter(Boolean))).sort();
     const search = studentSearch.trim().toLowerCase();
     const directory = students?.filter(s => (!suspendedOnly || s.is_blacklisted) &&
@@ -214,7 +228,6 @@ export default function TPODashboard() {
     const placed = students?.filter(s=>s.is_placed).length ?? 0;
     const pending = students?.filter(s=>!s.is_placed && s.has_pending_offer).length ?? 0;
     const open = jobs.filter(j=>driveState(j,now)==="Open");
-    type Tab = typeof activeTab;
     const tabs: Destination<Tab>[] = [
         {key:"home",name:"Overview",short:"Home",icon:House,group:"Workspace"},
         {key:"students",name:"Student Directory",short:"Students",icon:GraduationCap},
@@ -228,14 +241,14 @@ export default function TPODashboard() {
         {key:"reports",name:"Placement reports",icon:FileSpreadsheet,group:"Reporting"},
     ];
     function navigate(key:Tab) {
-        setRosterJobId(null);
-        setActiveTab(key);
+        visit(key === "home" ? "" : key);
         if(key==="students"){setStudentSearch("");setSuspendedOnly(false);}
         window.scrollTo(0,0);
     }
     return <PortalFrame role="Placement Officer Portal" name="Placement Office" detail="TPO Admin"
+        title={monitor ? "Live monitor" : rosterJob ? "Eligible students" : undefined}
         items={tabs} active={activeTab} select={navigate} logout={handleLogout}>
-        <div className="rv-page" key={activeTab}>
+        <div className="rv-page" key={rosterJob?.id ?? activeTab}>
             {activeTab==="home" && <>
                 <Welcome label="Training & Placement" title="Placement overview"
                     copy={checks?.length ? checks.length+" student "+(checks.length===1?"record needs":"records need")+" academic verification." :
@@ -272,10 +285,10 @@ export default function TPODashboard() {
                 </div>
             </>}
                 {activeTab === "support" && <TpoSupport directory={usn => {
-                    setStudentSearch(usn || ""); setSuspendedOnly(false); setActiveTab("students");
+                    setStudentSearch(usn || ""); setSuspendedOnly(false); visit("students");
                 }} />}
                 {activeTab === "analytics" && <TpoAnalytics />}
-                {activeTab === "reports" && <TpoReports directory={() => setActiveTab("students")} />}
+                {activeTab === "reports" && <TpoReports directory={() => visit("students")} />}
                 {activeTab === "announcements" && <TpoAnnouncements branches={branches} drives={jobs} />}
                 {activeTab === "feedback" && <TpoFeedback jobs={jobs} />}
                 {activeTab === "rulebook" && <TpoRulebook />}
@@ -423,10 +436,11 @@ export default function TPODashboard() {
 
                 {/* --- VIEW: JOBS --- */}
                 {rosterJob && (
-                    <TpoEligibility key={rosterJob.id} jobId={rosterJob.id} onBack={() => setRosterJobId(null)} />
+                    <TpoEligibility key={rosterJob.id} jobId={rosterJob.id} onBack={() => returnTo("jobs")} />
                 )}
                 {activeTab === "jobs" && !rosterJob && (
-                    <TpoDrives jobs={jobs} failed={jobsError} showRoster={setRosterJobId}
+                    <TpoDrives jobs={jobs} failed={jobsError} showRoster={id => visit("roster/" + id)}
+                        monitor={monitor} showMonitor={id => id ? visit("monitor/" + id) : returnTo("jobs")}
                         branches={branches}
                         update={rows => { setJobs(rows ?? []); setJobsError(!rows); }} />
                 )}

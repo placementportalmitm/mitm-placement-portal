@@ -1,4 +1,5 @@
 // Run against a freshly seeded demo with the local staging server on 3217.
+import { navigationTests } from "./staging-navigation.mjs";
 import { layoutTests } from "./staging-layout.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -70,6 +71,7 @@ function workbook(buffer) {
 }
 try {
     const [t,s,h]=await Promise.all([login("officer","tpo"),login("ready","student"),login("north","hr")]);
+    await navigationTests(s,h,t);
     await s.goto(origin+"/tpo");
     await s.waitForURL(origin+"/student");
     await btn(s,"Explore drives").waitFor();

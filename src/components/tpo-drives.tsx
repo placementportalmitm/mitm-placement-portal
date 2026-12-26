@@ -91,16 +91,17 @@ type Props = {
     failed: boolean;
     update: (jobs: TpoDrive[] | null) => void;
     showRoster: (id: string) => void;
+    monitor?: string;
+    showMonitor: (id: string | null) => void;
     branches: string[];
 };
 
-export function TpoDrives({ jobs, failed, update, showRoster, branches }: Props) {
+export function TpoDrives({ jobs, failed, update, showRoster, branches, monitor, showMonitor }: Props) {
     const [now] = useDriveClock(jobs);
     const [draft, setDraft] = useState<{
         job: ManagedDrive; action: TpoDriveAction; owners: Assignee[]; current?: string;
     } | null>(null);
     const [history, setHistory] = useState<TpoDrive | null>(null);
-    const [monitor, setMonitor] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
@@ -150,7 +151,7 @@ export function TpoDrives({ jobs, failed, update, showRoster, branches }: Props)
         }
     }
 
-    if (monitor) return <DriveMonitor key={monitor} jobId={monitor} officer onBack={() => { setMonitor(null); void refresh(); }} />;
+    if (monitor) return <DriveMonitor key={monitor} jobId={monitor} officer onBack={() => { showMonitor(null); void refresh(); }} />;
 
     const query = search.trim().toLowerCase();
     const visible = jobs.filter(j => [j.title, j.recruiters?.company_name, j.recruiters?.full_name]
@@ -200,7 +201,7 @@ export function TpoDrives({ jobs, failed, update, showRoster, branches }: Props)
                             {state !== "Cancelled" && <button disabled={busy} className={secondary} onClick={() => void start("assign", job)}>Reassign recruiter</button>}
                         </div>
                         <footer className="flex flex-wrap justify-between gap-3 border-t border-slate-100 pt-3 font-semibold text-indigo-700">
-                            <button className="hover:underline" onClick={() => setMonitor(job.id)}>Live monitor</button>
+                            <button className="hover:underline" onClick={() => showMonitor(job.id)}>Live monitor</button>
                             <button onClick={() => showRoster(job.id)} className="hover:underline">View eligible students</button>
                             <button onClick={() => setHistory(job)} className="hover:underline">Change history</button>
                         </footer>

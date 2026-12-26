@@ -16,10 +16,9 @@ try {
     assert.match(await p.title(),/Recruvia/);
     const brand=p.getByRole("img",{name:"Recruvia",exact:true});
     await brand.waitFor();
-    assert.ok(await brand.evaluate(async img=>{
-        await img.decode();
-        return img.naturalWidth>0 && img.currentSrc.includes("recruvia-wordmark");
-    }));
+    assert.ok(await brand.evaluate(mark => mark instanceof SVGSVGElement &&
+        mark.querySelectorAll("path").length > 0 && !mark.querySelector("image,rect") &&
+        getComputedStyle(mark).backgroundColor === "rgba(0, 0, 0, 0)"));
     await p.emulateMedia({reducedMotion:"reduce"});
     for (const [width,height] of [[320,568],[390,844],[740,360],[768,1024],[1024,768],[1360,950],[1920,1080]]) {
         await p.setViewportSize({width,height});
@@ -44,7 +43,13 @@ try {
         await p.getByRole("button",{name:"Log in",exact:true}).waitFor();
     }
     await p.setViewportSize({width:360,height:800});
-    await p.goto(origin+"/register");
+    await p.getByRole("link",{name:"Register here"}).click();
+    await p.waitForURL(origin+"/register");
+    await p.goBack();
+    await p.getByLabel("Email address",{exact:true}).waitFor();
+    await p.waitForURL(origin+"/login");
+    await p.goForward();
+    await p.waitForURL(origin+"/register");
     await p.getByRole("group",{name:"Account type"}).waitFor();
     assert.deepEqual(await p.getByRole("radio").evaluateAll(r=>r.map(x=>x.value)),["student","hr"]);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));

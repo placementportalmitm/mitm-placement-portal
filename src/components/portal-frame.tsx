@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, Command, GraduationCap, LogOut, Menu, Search, X, type LucideIcon } from "lucide-react";
 import { Brand } from "./brand";
+import { openPanel, usePanelHistory, visit } from "./portal-navigation";
 import { SelectionGlide } from "./selection-glide";
 
 export type Destination<T extends string> = {
@@ -24,6 +25,7 @@ interface FrameProps<T extends string> {
 }
 
 export function PortalFrame<T extends string>({ role, name, detail, items, active, select, logout, actions, children, title, agentDock }: FrameProps<T>) {
+    usePanelHistory();
     const menu = useRef<HTMLDialogElement>(null);
     const search = useRef<HTMLInputElement>(null);
     const [query, setQuery] = useState("");
@@ -31,11 +33,12 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
     const [leaving, setLeaving] = useState(false);
     const currentIndex = items.findIndex(i => i.key === active);
     const current = items[currentIndex];
-    const previousIndex = useRef(currentIndex);
+    const previous = useRef({currentIndex, title});
     const workspace = useRef<HTMLElement>(null);
     useLayoutEffect(() => {
-        const direction = Math.sign(currentIndex - previousIndex.current);
-        previousIndex.current = currentIndex;
+        const direction = Math.sign(currentIndex - previous.current.currentIndex)
+            || Number(!!title) - Number(!!previous.current.title);
+        previous.current = {currentIndex, title};
         const page = workspace.current?.querySelector<HTMLElement>(":scope > .rv-page");
         if (!direction || !page || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         // Slide the content only. The rail, live subscriptions and AI dock stay mounted.
@@ -45,13 +48,13 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
             { opacity: 1, transform: "translate(0,0)" }
         ], { duration: 300, easing: "cubic-bezier(.16,.82,.23,1)" });
         return () => animation.cancel();
-    }, [currentIndex]);
+    }, [currentIndex, title]);
     const matches = items.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
     const initials = name.trim().split(/\s+/).slice(0,2).map(p => p[0]).join("").toUpperCase();
     const open = (value: "menu" | "search") => {
         setMode(value);
         setQuery("");
-        menu.current?.showModal();
+        openPanel(menu.current, "navigation");
         if (value==="search") requestAnimationFrame(() => search.current?.focus());
     };
     useEffect(() => {
@@ -86,7 +89,14 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
             {leaving ? <span className="rv-spinner"/> : <LogOut size={17}/>}
         </button>
     </div>;
-    return <div className="rv-app">
+    return <div className="rv-app" onClick={event => {
+        if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href^='#']") : null;
+        if (link?.hash && !link.target && !link.hasAttribute("download")) {
+            event.preventDefault();
+            visit(link.hash.slice(1));
+        }
+    }}>
         <a className="rv-skip" href="#workspace" onClick={e=>{e.preventDefault();document.getElementById("workspace")?.focus();}}>Skip to dashboard</a>
         <aside className="rv-rail">
             <Brand/>
@@ -118,14 +128,14 @@ export function PortalFrame<T extends string>({ role, name, detail, items, activ
             <SelectionGlide selected={active}/>
             {navigation(items.slice(0,2),true)}
             {agentDock && <button type="button" className="rv-agent-tab" aria-label="AI agents" aria-haspopup="dialog"
-                onClick={()=>document.querySelector<HTMLDialogElement>("#ai-picker")?.showModal()}>
+                onClick={()=>openPanel(document.querySelector<HTMLDialogElement>("#ai-picker"), "agents")}>
                 <span className="rv-orb"/><span>AI agents</span>
             </button>}
             {navigation(items.slice(2,agentDock?3:4),true)}
             <button type="button" aria-label="More sections" aria-pressed={!items.slice(0,agentDock?3:4).some(i=>i.key===active)}
                 onClick={()=>open("menu")}><Menu size={20}/><span>More</span></button>
         </nav>
-        <dialog ref={menu} className="rv-command" aria-label="Portal navigation" onClick={e=>{
+        <dialog data-panel="navigation" ref={menu} className="rv-command" aria-label="Portal navigation" onClick={e=>{
             if(e.target===menu.current) menu.current.close();
         }}>
             <div>

@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
+import { openPanel, visit } from "./portal-navigation";
 import { ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, CheckCircle2, ChevronRight, CircleHelp, Compass, FileSearch, GraduationCap, House, ListChecks, MapPin, MessagesSquare, Minus, NotebookPen, Rocket, Sparkles, Trophy, UserRound, X } from "lucide-react";
 import { activeInterviews, formatStageTime, type StudentApplication } from "@/lib/application-history";
 import { acceptsApplications } from "@/lib/drive-search";
@@ -25,21 +26,7 @@ export const studentNav: Destination<StudentSection>[] = [
     {key:"placement-support",name:"Placement support",icon:CircleHelp},
 ];
 
-function subscribe(onChange:()=>void) {
-    window.addEventListener("hashchange",onChange);
-    return ()=>window.removeEventListener("hashchange",onChange);
-}
-export function useStudentSection(ready:boolean):StudentSection {
-    const hash=useSyncExternalStore(subscribe,()=>location.hash.slice(1),()=>"");
-    useEffect(()=>{
-        if (!ready || !hash) return;
-        const id=requestAnimationFrame(()=>{
-            const target=document.getElementById(hash);
-            if (target && /^(application-|drive-|official-offers)/.test(hash)) target.scrollIntoView({block:"start"});
-            else window.scrollTo({top:0,behavior:"instant"});
-        });
-        return ()=>cancelAnimationFrame(id);
-    },[hash,ready]);
+export function studentSection(hash: string): StudentSection {
     if (hash.startsWith("drive-")) return "campus-drives";
     if (hash.startsWith("application-") || hash==="official-offers") return "my-applications";
     return studentNav.find(item=>item.key===hash)?.key ?? "overview";
@@ -64,7 +51,7 @@ export function StudentHome({profile,jobs,applications,now,gaps,failure,offerCou
     const first=profile.full_name.trim().split(/\s+/)[0];
     const priority=profile.has_pending_offer ? "offer" : profile.is_placed ? "placed" : gaps?.length ? "profile" : "drives";
     const greeting=priority==="placed" ? "Congratulations" : "Welcome back";
-    const action=priority==="offer"||priority==="placed" ? ()=>{window.location.assign("#my-applications");} : priority==="profile"?edit:()=>drives();
+    const action=priority==="offer"||priority==="placed" ? ()=>{visit("my-applications");} : priority==="profile"?edit:()=>drives();
     return <>
         <Welcome label="Student workspace" title={greeting+(first?", "+first:"")+"!"}
             copy={priority==="offer"?"You have an offer waiting for your decision.":priority==="placed"?"Your placement is confirmed. Review your offer and next steps.":priority==="profile"?"Finish your profile to start applying for campus drives.":eligible.length?
@@ -74,8 +61,8 @@ export function StudentHome({profile,jobs,applications,now,gaps,failure,offerCou
         <Metrics items={[
             {icon:BriefcaseBusiness,label:"Open drives",value:failure?"—":open.length,action:()=>drives()},
             {icon:CheckCircle2,label:"Eligible to apply",value:failure||!gaps?"—":eligible.length,action:()=>drives(undefined,true)},
-            {icon:NotebookPen,label:"Applications",value:applications?.length??"—",action:()=>{window.location.assign("#my-applications");}},
-            {icon:Trophy,label:"Offers received",value:offerCount??"—",action:()=>{window.location.assign(offerCount?"#official-offers":"#my-applications");}},
+            {icon:NotebookPen,label:"Applications",value:applications?.length??"—",action:()=>{visit("my-applications");}},
+            {icon:Trophy,label:"Offers received",value:offerCount??"—",action:()=>{visit(offerCount?"official-offers":"my-applications");}},
         ]}/>
         <div className="rv-columns">
             <section className="rv-panel">
@@ -125,7 +112,7 @@ export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"pro
     const close=()=>setSelection(null);
     function openTab(i:number) {
         setIndex(i);
-        dialog.current?.showModal();
+        openPanel(dialog.current, "agents");
     }
     return <>
         <div className={"rv-agents"+(compact?" rv-small":"")} role="group" aria-label="AI agents">
@@ -141,7 +128,7 @@ export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"pro
                 </div>
             </div>
         </div>
-        <dialog id="ai-picker" ref={dialog} className="rv-command rv-picker" aria-label="AI preparation">
+        <dialog data-panel="agents" id="ai-picker" ref={dialog} className="rv-command rv-picker" aria-label="AI preparation">
             <div><header><strong><Sparkles size={19}/> AI agents</strong><button aria-label="Close AI agents" onClick={()=>dialog.current?.close()}><X size={19}/></button></header>
             <div className="rv-tabs"><SelectionGlide selected={index}/>{assistants.map(({name},i)=><button key={name} aria-pressed={index===i} onClick={()=>setIndex(i)}>{name}</button>)}</div>
             <p key={index}>{assistants[index].help}</p>
