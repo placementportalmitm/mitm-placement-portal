@@ -25,6 +25,7 @@ import { getDashboardPath } from "@/lib/portal-access";
 import { matchingEmbedding } from "@/lib/matching-embedding";
 import { DocumentDownload, DocumentInput } from "@/components/student-document";
 import type { StudentDrive as Job } from "@/components/drive-details";
+import { ResumeImport } from "@/components/resume-import";
 import { ProfessionalFields, ProfessionalSummary } from "@/components/professional-profile";
 import { professionalFromForm, type ProfessionalProfile } from "@/lib/professional-profile";
 import { ResumeGenerator } from "@/components/resume-generator";
@@ -158,6 +159,7 @@ export default function StudentDashboard() {
     const [cgpa, setCgpa] = useState("");
     const [activeBacklogs, setActiveBacklogs] = useState("0");
     const [skillsText, setSkillsText] = useState("");
+    const [imported, setImported] = useState<{version:number; details:ProfessionalProfile} | null>(null);
     const [tenthPercentage, setTenthPercentage] = useState("");
     const [twelfthPercentage, setTwelfthPercentage] = useState("");
 
@@ -251,6 +253,7 @@ export default function StudentDashboard() {
         setCgpa(studentData?.cgpa?.toString() || "");
         setActiveBacklogs(studentData?.active_backlogs?.toString() || "0");
         setSkillsText(studentData?.extracted_skills_text || "");
+        setImported(null);
         setTenthPercentage(studentData?.tenth_percentage?.toString() || "");
         setTwelfthPercentage(studentData?.twelfth_percentage?.toString() || "");
         setTouched({});
@@ -645,7 +648,13 @@ export default function StudentDashboard() {
                     {profile && <button disabled={loading} onClick={() => { resetForm(profile); finishEditing(); }} className="text-sm font-medium text-gray-500 hover:text-gray-900 bg-gray-100 px-4 py-2 rounded-md">Cancel</button>}
                 </div>
 
-                <form onSubmit={handleSaveProfile} className="space-y-8" noValidate>
+                <ResumeImport owner={profile?.id} path={profile?.resume_url} saving={loading} apply={draft => {
+                    setFullName(draft.fullName);
+                    setPhoneNumber(draft.phone);
+                    setSkillsText(draft.skills);
+                    setImported(prev => ({ version: (prev?.version ?? 0) + 1, details: draft.professional }));
+                }}/>
+                <form id="student-edit" onSubmit={handleSaveProfile} className="space-y-8" noValidate>
 
                     {/* ── Section 1: Personal & Contact ── */}
                     <div>
@@ -658,7 +667,7 @@ export default function StudentDashboard() {
                                 <input
                                     type="text"
                                     required
-                                    value={fullName}
+                                    name="fullName" value={fullName}
                                     onChange={(e) => setFullName(VALIDATION.fullName.filter(e.target.value))}
                                     onBlur={() => markTouched("fullName")}
                                     placeholder="e.g. Pranav Kumar"
@@ -673,7 +682,7 @@ export default function StudentDashboard() {
                                 <input
                                     type="tel"
                                     required
-                                    value={phoneNumber}
+                                    name="phone" value={phoneNumber}
                                     onChange={(e) => setPhoneNumber(VALIDATION.phone.filter(e.target.value))}
                                     onBlur={() => markTouched("phone")}
                                     placeholder="e.g. 9876543210"
@@ -803,7 +812,7 @@ export default function StudentDashboard() {
                             <input
                                 type="text"
                                 placeholder="e.g. React, Next.js, Python, PostgreSQL, Machine Learning"
-                                value={skillsText}
+                                name="skills" value={skillsText}
                                 onChange={(e) => setSkillsText(e.target.value)}
                                 className="block w-full rounded-md border border-indigo-300 px-3 py-2 text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                             />
@@ -814,7 +823,7 @@ export default function StudentDashboard() {
                     <div>
                         <h3 className="text-lg font-semibold text-gray-900 mb-2">3. Historical Academics & Documents</h3>
                         <p className="mb-2 text-sm font-medium text-indigo-800">
-                            To apply, enter both school percentages and save all four PDFs. You can save your progress now and return later.
+                            To apply, enter both school percentages and save your résumé above plus the three academic PDFs below. You can save your progress and return later.
                         </p>
                         <p className="mb-4 text-sm text-gray-600">Each PDF can be up to 5 MB. Combine your degree marks cards into one PDF. You can also generate a résumé after saving your profile. Approved recruiters for your applications can view your résumé. Approved TPOs can scan and review your marks cards. Changing school percentages or replacing a marks card requires a new review.</p>
                         <div className="space-y-4">
@@ -871,15 +880,10 @@ export default function StudentDashboard() {
                                 <DocumentInput field="degree_marks_url" path={profile?.degree_marks_url ?? null} disabled={loading} />
                             </div>
 
-                            {/* Resume */}
-                            <div className="bg-gray-50 p-5 rounded-xl border border-gray-200">
-                                <label className="block text-sm font-bold text-gray-700 mb-3">Current Resume</label>
-                                <DocumentInput field="resume_url" path={profile?.resume_url ?? null} disabled={loading} />
-                            </div>
                         </div>
                     </div>
 
-                    <ProfessionalFields value={profile?.professional} />
+                    <ProfessionalFields key={imported?.version ?? 0} value={imported?.details ?? profile?.professional} />
 
                     {/* Submit */}
                     <button
