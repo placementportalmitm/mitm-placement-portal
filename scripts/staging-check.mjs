@@ -1,5 +1,6 @@
 // Run against a freshly seeded demo with the local staging server on 3217.
 import { resumeImportChecks } from "./staging-resume-import.mjs";
+import { accountChecks } from "./staging-accounts.mjs";
 import { navigationTests } from "./staging-navigation.mjs";
 import { layoutTests } from "./staging-layout.mjs";
 import assert from "node:assert/strict";
@@ -164,6 +165,9 @@ try {
         await btn(offer,action).waitFor();
     }
     console.log("Offer response options and application hold passed");
+    await t.goto(origin+"/tpo");
+    await s.goto(origin+"/student");
+    await accountChecks(t,s);
     assert.deepEqual(errors,[]);
     console.log("Mobile support and five-student placement PDF/Excel reconciliation passed");
 } finally { await browser.close(); }

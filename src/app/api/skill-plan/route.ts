@@ -2,7 +2,7 @@ import { quizPrompt, readQuiz, type Assessment } from "@/lib/skill-assessment";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
-import { candidateData } from "@/lib/gemini-job-description";
+import { readCandidate } from "@/lib/gemini-job-description";
 import { studyRequest, readStudyPlan, studyPrompt } from "@/lib/gemini-skill-plan";
 import { notesPrompt, readNotes } from "@/lib/study-notes";
 import { parseSkills, skillCoverage } from "@/lib/skill-matching";
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
         const prompt = skill
             ? await withGuidance(practice ? quizPrompt(skill, state, practice) :
                 notesPrompt(state, skill, coverage.matched, coverage.matched.includes(skill), input.minutes), db, key,
-                { track: "technical", terms: [skill], task: practice ? "quiz" : "notes" }, signal)
+                { track: "technical", terms: [skill, state.title], task: practice ? "quiz" : "notes" }, signal)
             : await withGuidance(studyPrompt(state, coverage, input), db, key,
                 { track: "technical", terms: [...coverage.missing, state.title, ...coverage.matched], task: "plan" }, signal);
         const send = () => fetch(endpoint, {
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
         }
         if (response.status === 429) return reply({ error: limit }, 429);
         if (!response.ok) return reply({ error: unavailable }, 503);
-        const generated = candidateData(await response.json());
+        const generated = await readCandidate(response);
         if (practice) {
             const questions = readQuiz(generated, practice.last);
             if (!questions) return reply({ error: "Gemini returned an incomplete or repeated quiz. Please retry." }, 502);

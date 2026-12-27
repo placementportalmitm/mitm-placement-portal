@@ -1,4 +1,4 @@
-import { candidateData } from "@/lib/gemini-job-description";
+import { readCandidate } from "@/lib/gemini-job-description";
 import { embedQuery } from "@/lib/hybrid-guidance";
 import { policyError, policySession, readPolicyBody, reply } from "@/lib/policy-server";
 import { policyPrompt, policyQuestion, policyReply, privacyHint, type RuleHit } from "@/lib/policy-assistant";
@@ -12,7 +12,7 @@ async function selectRules(key: string, prompt: ReturnType<typeof policyPrompt>,
         body: JSON.stringify(prompt), cache: "no-store", signal,
     });
     if (!res.ok) return null;
-    return candidateData(await res.json());
+    return await readCandidate(res);
 }
 
 export async function POST(request: Request) {

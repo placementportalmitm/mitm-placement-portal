@@ -29,12 +29,44 @@ export function generationRequest(brief: JobBrief) {
 }
 
 // A blocked or truncated candidate must never replace the last usable draft.
+// Shared by all structured Gemini features. Bound the decoded stream as well as
+// the advertised size. Never forward partial JSON to a scoring or save step.
+const responseLimit = 256 * 1024;
+export async function readCandidate(response: Response): Promise<unknown> {
+    if (!response.ok || Number(response.headers.get("content-length")) > responseLimit) {
+        await response.body?.cancel();
+        return null;
+    }
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let text = "", size = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > responseLimit) {
+                await reader.cancel();
+                return null;
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        return candidateData(JSON.parse(text + decoder.decode()));
+    } catch {
+        await reader.cancel().catch(() => {});
+        return null;
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 export function candidateData(body: unknown): unknown {
     const candidate = (body as { candidates?: { finishReason?: string; content?: {
         parts?: { thought?: boolean; text?: string }[];
     } }[] } | null)?.candidates?.[0];
     const parts = candidate?.content?.parts;
-    if (candidate?.finishReason !== "STOP" || !Array.isArray(parts)) return null;
+    if (candidate?.finishReason !== "STOP" || !Array.isArray(parts) || parts.length > 128) return null;
     try {
         const answer = parts.filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("");
         return JSON.parse(answer);

@@ -1,7 +1,7 @@
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
-import { candidateData } from "@/lib/gemini-job-description";
+import { readCandidate } from "@/lib/gemini-job-description";
 import { interviewPrompt, issueSession, validSession } from "@/lib/gemini-interview";
 import { interviewRequest, readQuestions, readReviews } from "@/lib/mock-interview";
 
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
             console.warn("Gemini interview request failed", input.action, response.status);
             return reply({ error: unavailable }, 503);
         }
-        const output = candidateData(await response.json());
+        const output = await readCandidate(response);
         if (input.action === "start") {
             const questions = readQuestions(output);
             if (questions) return reply({ session: issueSession(key, user.id, input, questions) });

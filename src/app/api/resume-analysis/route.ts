@@ -1,7 +1,7 @@
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
-import { candidateData, draftLimiter } from "@/lib/gemini-job-description";
+import { readCandidate, draftLimiter } from "@/lib/gemini-job-description";
 import { resumePrompt, readResumeAdvice, roleOverlap } from "@/lib/gemini-resume";
 import { ownResume, resumeText } from "@/lib/resume-pdf";
 import { jobText, resumeBody, resumeChecks, resumeRequest, scoreResume } from "@/lib/resume-analysis";
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
         }
         if (response.status === 429) return reply({ error: limit }, 429);
         if (!response.ok) return reply({ error: unavailable }, 503);
-        const advice = readResumeAdvice(candidateData(await response.json()));
+        const advice = readResumeAdvice(await readCandidate(response));
         if (!advice) return reply({ error: "Gemini returned an incomplete review. Please try again." }, 502);
         const terms = descriptionKeywords(job.description, required, advice.keywords);
         const report = scoreResume(skills, matchResumeTerms(body, terms), checks, advice.suggestions);

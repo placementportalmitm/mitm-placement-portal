@@ -65,6 +65,7 @@ IF EXISTS(SELECT FROM storage.objects WHERE owner_id=ANY(${list}::text[]) OR spl
  OR EXISTS(SELECT FROM public.jobs WHERE id=ANY(${jobs}) AND recruiter_id<>ALL(${list}))
  OR EXISTS(SELECT FROM public.student_notifications WHERE job_id=ANY(${jobs}) AND student_id<>ALL(${list}))
  THEN RAISE EXCEPTION 'Files or unexpected dependencies exist. Stop and review.'; END IF;
+DELETE FROM recruvia_private.account_events WHERE subject=ANY(${list}) AND actor=ANY(${list});
 DELETE FROM public.applications WHERE student_id=ANY(${list}) AND job_id=ANY(${jobs});
 DELETE FROM public.jobs WHERE id=ANY(${jobs}) AND recruiter_id=ANY(${list});
 DELETE FROM auth.users WHERE id=ANY(${list}) AND raw_app_meta_data->>'demo'='${demo}';

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/panel-loading";
-import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronRight, ClipboardCheck, FileSpreadsheet, GraduationCap, HeartHandshake, House, Megaphone, MessagesSquare, Trophy, Users } from "lucide-react";
+import { BarChart3, BookOpen, BriefcaseBusiness, Building2, ChevronRight, ClipboardCheck, FileSpreadsheet, GraduationCap, HeartHandshake, House, ShieldCheck, Megaphone, MessagesSquare, Trophy, Users } from "lucide-react";
 import { DashboardLoading } from "@/components/panel-loading";
 import { usePortalRoute, visit, returnTo } from "@/components/portal-navigation";
 import { Empty, Metrics, PortalFrame, Welcome, type Destination } from "@/components/portal-frame";
@@ -30,6 +30,7 @@ const TpoSupport = dynamic(() => import("@/components/tpo-support").then(m => m.
 const TpoReports = dynamic(() => import("@/components/tpo-reports").then(m => m.TpoReports), { loading: PanelLoading });
 const GraduationBatches = dynamic(() => import("@/components/graduation-batches").then(m => m.GraduationBatches), { loading: PanelLoading });
 const TpoAnnouncements = dynamic(() => import("@/components/tpo-announcements").then(m => m.TpoAnnouncements), { loading: PanelLoading });
+const TpoAccounts = dynamic(() => import("@/components/tpo-accounts").then(m => m.TpoAccounts), { loading: PanelLoading });
 const TpoRulebook = dynamic(() => import("@/components/tpo-rulebook").then(m => m.TpoRulebook), { loading: PanelLoading });
 const TpoEligibility = dynamic(() => import("@/components/tpo-eligibility").then(m => m.TpoEligibility), { loading: PanelLoading });
 const TpoDrives = dynamic(() => import("@/components/tpo-drives").then(m => m.TpoDrives), { loading: PanelLoading });
@@ -68,7 +69,7 @@ async function readStudentDirectory(): Promise<Student[]> {
     }
 }
 
-const sections = ["home", "recruiters", "students", "jobs", "feedback", "analytics", "announcements", "reports", "rulebook", "support"] as const;
+const sections = ["home", "recruiters", "students", "jobs", "feedback", "analytics", "announcements", "reports", "rulebook", "support", "accounts"] as const;
 type Tab = typeof sections[number];
 
 export default function TPODashboard() {
@@ -239,6 +240,7 @@ export default function TPODashboard() {
         {key:"rulebook",name:"Rulebook",icon:BookOpen},
         {key:"feedback",name:"Feedback",icon:MessagesSquare},
         {key:"reports",name:"Placement reports",icon:FileSpreadsheet,group:"Reporting"},
+        {key:"accounts",name:"Accounts",icon:ShieldCheck,group:"Institution"},
     ];
     function navigate(key:Tab) {
         visit(key === "home" ? "" : key);
@@ -292,6 +294,7 @@ export default function TPODashboard() {
                 {activeTab === "announcements" && <TpoAnnouncements branches={branches} drives={jobs} />}
                 {activeTab === "feedback" && <TpoFeedback jobs={jobs} />}
                 {activeTab === "rulebook" && <TpoRulebook />}
+                {activeTab === "accounts" && <TpoAccounts onRevoke={id => setRecruiters(rows => rows.map(r => r.id === id ? { ...r, is_verified_by_tpo: false } : r))} />}
 
                 {/* --- VIEW: RECRUITERS --- */}
                 {activeTab === "recruiters" && (

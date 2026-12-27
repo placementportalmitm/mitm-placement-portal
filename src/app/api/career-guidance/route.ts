@@ -1,7 +1,7 @@
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
-import { candidateData } from "@/lib/gemini-job-description";
+import { readCandidate } from "@/lib/gemini-job-description";
 import { careerRequest, careerSkills, type CareerState } from "@/lib/career-guidance";
 import { careerPrompt, readCareerGuide } from "@/lib/gemini-career";
 import { parseSkills } from "@/lib/skill-matching";
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
         }
         if (response.status === 429) return reply({ error: limit }, 429);
         if (!response.ok) return reply({ error: unavailable }, 503);
-        const guide = readCareerGuide(candidateData(await response.json()), skills, input);
+        const guide = readCareerGuide(await readCandidate(response), skills, input);
         if (!guide) return reply({ error: "Gemini returned incomplete guidance. Please retry." }, 502);
         // Atomically recheck both skill and progress versions before replacing the previous roadmaps.
         const saved = await db.rpc("student_career_guidance", { ...params, p_action: "save", p_guide: guide });

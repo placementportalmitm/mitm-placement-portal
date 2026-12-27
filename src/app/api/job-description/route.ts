@@ -1,7 +1,7 @@
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { setTimeout as wait } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
-import { candidateData, draftLimiter, generationRequest } from "@/lib/gemini-job-description";
+import { readCandidate, draftLimiter, generationRequest } from "@/lib/gemini-job-description";
 import { jobBrief, jobDraft } from "@/lib/job-description";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
         }
         if (result.status === 429) return reply({ error: "The Gemini request limit was reached. Try later or write the description manually." }, 429);
         if (!result.ok) return reply({ error: unavailable }, 503);
-        const draft = jobDraft(candidateData(await result.json()));
+        const draft = jobDraft(await readCandidate(result));
         if (!draft) return reply({ error: "Gemini returned an incomplete draft. Check the brief and try again." }, 502);
         return reply({ draft });
     } catch {

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import { getDashboardPath } from "@/lib/portal-access";
+import { AccessDenied, getDashboardPath } from "@/lib/portal-access";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -27,6 +27,7 @@ export default function Login() {
                     return;
                 }
             } catch (err) {
+                if (!cancelled && err instanceof AccessDenied) await supabase.auth.signOut({ scope: "local" });
                 if (!cancelled) setError(err instanceof Error ? err.message : "Unable to verify portal access.");
             }
             if (!cancelled) setCheckingSession(false);
@@ -54,6 +55,7 @@ export default function Login() {
         try {
             router.replace(await getDashboardPath(data.user.id));
         } catch (err) {
+            if (err instanceof AccessDenied) await supabase.auth.signOut({ scope: "local" });
             setError(err instanceof Error ? err.message : "Unable to verify portal access.");
             setLoading(false);
         }

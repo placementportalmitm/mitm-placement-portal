@@ -4,6 +4,8 @@
 
 Phases 1 to 5 are feature-complete for the agreed portal scope. Phase 6 is in progress. This guide separates repeatable tests from the college's acceptance decisions. All walkthroughs used synthetic accounts in a separate Supabase staging project. The live portal contains private records and must stay out of classroom demonstrations.
 
+See [Phase 6.3 account controls and evaluation](institutional-controls.md) for the TPO access workflow, additional staging checks and current measurements. Run the account SQL tests after seeding drives and before the browser walkthrough changes access history.
+
 ## How the parts fit together
 
 ```mermaid

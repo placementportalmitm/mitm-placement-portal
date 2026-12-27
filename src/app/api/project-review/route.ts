@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { candidateData, draftLimiter } from "@/lib/gemini-job-description";
+import { readCandidate, draftLimiter } from "@/lib/gemini-job-description";
 import {
     collectEvidence, discussion, projectPrompt, ProjectError, signReport, verifyReport,
     type Evidence, type ProjectReport, type SignedReview,
@@ -23,7 +23,7 @@ async function coaching(evidence: Evidence[], signal: AbortSignal) {
             cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(24000)]),
             body: JSON.stringify(projectPrompt(evidence)),
         });
-        return response.ok ? discussion(candidateData(await response.json()), evidence.length) : null;
+        return response.ok ? discussion(await readCandidate(response), evidence.length) : null;
     } catch {
         return null;
     }
