@@ -1,5 +1,7 @@
 "use client";
 
+import { programmeResources } from "@/lib/programme-learning";
+import { useProgramme } from "./programme-provider";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { parseSkills, skillKey } from "@/lib/skill-matching";
@@ -52,11 +54,13 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
     const skills = parseSkills(state.required.join(","));
     const key = skillKey(selected);
     const { reading, direct, search } = studyResources(key);
+    const guide = useProgramme();
+    const further = programmeResources(guide, key);
     const current = saved.get(key);
 
     function download() {
         if (!current) return;
-        const body = notesText(selected, state.title, current, [reading, ...direct, ...search]);
+        const body = notesText(selected, state.title, current, [...further, reading, ...direct, ...search]);
         const anchor = document.createElement("a");
         anchor.href = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
         anchor.download = "Recruvia-" + (key.replace(/[^a-z0-9]+/g, "-").slice(0, 50) || "study") + "-notes.txt";
@@ -98,6 +102,11 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
             </select>
         </label>
         <div className="space-y-3 rounded-xl border border-indigo-100 bg-white p-4">
+            {further.filter(item => item !== guide?.course).map(item => <div className="col-span-full" key={item.url}><h4 className="font-bold text-slate-900">Study {selected}</h4><Link item={item} /></div>)}
+            {guide && <div className="col-span-full min-w-0 rounded-xl bg-indigo-50 p-3 text-sm leading-6">
+                <h4 className="font-bold text-indigo-900">{guide.programme} · Practice idea</h4><p>{guide.example}</p>
+                <Link item={guide.course} />
+            </div>}
             {direct.length > 0 && <div>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Watch and practise</h4>
                 <ul className="mt-1 space-y-2">{direct.map(item => <li key={item.url}><Link item={item} /></li>)}</ul>
@@ -113,7 +122,7 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
         {current && <Notes key={key} value={current} download={download} />}
         {error.key === key && error.message && <p role="alert" className="rounded-lg bg-white p-3 text-rose-800">{error.message}</p>}
         {!current && <>
-            <p className="text-xs leading-5 text-slate-600">Gemini uses this role and your matching skills for an example, a {budget.minutes}-minute exercise and a self-check. Your plan stays unchanged.</p>
+            <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, this role and your matching skills for an example, a {budget.minutes}-minute exercise and a self-check. Your plan stays unchanged.</p>
             <button onClick={generate} disabled={pending || busy} aria-live="polite"
                 className="w-full rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
                 {pending ? "Preparing notes…" : "Generate notes for " + selected}

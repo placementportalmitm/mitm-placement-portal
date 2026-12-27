@@ -12,6 +12,7 @@ import { activeInterviews, eventTitle, finalStages, formatInterviewTime, formatS
 import type { StudentDrive } from "./drive-details";
 import { feedbackResults, type DriveFeedback } from "@/lib/drive-feedback";
 import { FeedbackEditor, StudentFeedback } from "./drive-feedback";
+import { EvidenceButton } from "./application-evidence";
 import { ProjectReviewButton } from "./project-review";
 
 const MockInterview = dynamic(() => import("./mock-interview").then(m => m.MockInterview), { loading: PanelLoading });
@@ -135,6 +136,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                         <ProjectReviewButton application={app.id}
                                             title={[job?.company_name, job?.title].filter(Boolean).join(" · ") || "Campus application"} />
                                     </span>
+                                    {!job?.cancelled_at && <EvidenceButton studentId={studentId} application={app.id} title={job?.title || "Campus drive"} />}
                                     {job?.cancelled_at && <p className="rounded-lg bg-rose-50 p-3 text-rose-900">
                                         Drive cancelled · {job.cancellation_reason}
                                     </p>}

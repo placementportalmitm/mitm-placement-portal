@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgramme } from "./programme-provider";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { parseSkills } from "@/lib/skill-matching";
@@ -18,10 +19,12 @@ function Options({ skills, value, update, busy, replacing, generate, cancel, edi
     skills: string[]; value: Preferences; update: (value: Preferences) => void; busy: boolean;
     replacing: boolean; generate: () => void; cancel: () => void; editProfile: () => void;
 }) {
+    const guide = useProgramme();
     const [custom, setCustom] = useState("");
     const { interests } = value;
+    const options = [...new Set([...(guide?.interests ?? []), ...interestOptions, ...interests])];
     const newInterest = custom.trim();
-    const duplicate = [...interestOptions, ...interests].some(i => i.toLowerCase() === newInterest.toLowerCase());
+    const duplicate = options.some(i => i.toLowerCase() === newInterest.toLowerCase());
     const canAdd = validInterest(newInterest) && !duplicate && interests.length < 3;
     function toggle(item: string) {
         const next = interests.includes(item) ? interests.filter(i => i !== item) : [...interests, item];
@@ -35,7 +38,7 @@ function Options({ skills, value, update, busy, replacing, generate, cancel, edi
 
     if (!skills.length) return <div className="space-y-4">
         <h3 className="text-base font-bold text-slate-950">Add your skills to get started</h3>
-        <p>Save a few technical skills under Edit Profile. You can explore careers before applying to any drive.</p>
+        <p>Save a few skills under Edit Profile. You can explore careers before applying to any drive.</p>
         <button className={primary} onClick={editProfile}>Edit profile</button>
         {replacing && <button className={secondary} onClick={cancel}>Keep current paths</button>}
     </div>;
@@ -47,6 +50,12 @@ function Options({ skills, value, update, busy, replacing, generate, cancel, edi
                 <button onClick={editProfile} className="text-xs font-semibold underline">Edit profile</button>
             </div>
             <p className="mt-2 leading-6">{skills.join(" · ")}</p>
+            {guide && <div className="mt-3 border-t border-indigo-100 pt-3 text-sm leading-6">
+                <p className="font-semibold text-indigo-800">{guide.programme} · Explore a role</p>
+                <p><strong>{guide.role}</strong> · {guide.example}</p>
+                <a className="text-indigo-700 underline underline-offset-2" href={guide.course.url} target="_blank" rel="noopener noreferrer">{guide.course.name} ↗</a>
+                <p className="text-xs text-slate-600">Your programme suggests a starting point. Choose interests from any field.</p>
+            </div>}
         </div>
         <div>
             <div className="flex justify-between gap-3">
@@ -54,7 +63,7 @@ function Options({ skills, value, update, busy, replacing, generate, cancel, edi
                 <span aria-live="polite" className="shrink-0 text-xs font-semibold text-indigo-800">{interests.length} of 3 selected</span>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-                {[...new Set([...interestOptions, ...interests])].map(item => <button key={item} aria-pressed={interests.includes(item)}
+                {options.map(item => <button key={item} aria-pressed={interests.includes(item)}
                     disabled={interests.length === 3 && !interests.includes(item)} onClick={() => toggle(item)}
                     className="max-w-full rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold hover:border-indigo-400 aria-pressed:border-indigo-600 aria-pressed:bg-indigo-600 aria-pressed:text-white disabled:opacity-50">
                     {interests.includes(item) && <span aria-hidden="true">✓ </span>}{item}
@@ -83,7 +92,7 @@ function Options({ skills, value, update, busy, replacing, generate, cancel, edi
                 </select>
             </label>
         </div>
-        <p className="text-xs leading-5 text-slate-600">Gemini receives the skills shown above, your interests and study schedule. Leave out personal details. Your saved guidance is private and has no effect on placement decisions.</p>
+        <p className="text-xs leading-5 text-slate-600">Gemini receives your programme, the skills shown above, your interests and study schedule. Leave out personal details. Your saved guidance is private and has no effect on placement decisions.</p>
         {replacing && <p className="rounded-lg bg-amber-50 p-3 text-amber-950">Generating new paths replaces your three saved roadmaps and resets their progress.</p>}
         <button onClick={generate} disabled={!interests.length || !!newInterest || busy} className={primary + " w-full"}>
             {busy ? "Preparing your roadmaps…" : replacing ? "Replace saved paths" : "Generate career paths"}

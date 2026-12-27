@@ -5,6 +5,9 @@ export type DiscoveryHit = {
     fts_rank: number | null;
     semantic_rank: number | null;
     evidence: string[];
+    resume_matches?: string[];
+    project_matches?: string[];
+    semantic_source?: "profile skills" | "confirmed evidence" | null;
     score: number;
 };
 
@@ -16,7 +19,7 @@ export type DiscoveryResult = {
     hits: DiscoveryHit[];
 };
 
-export const queryHint = "Describe technical skills in up to 300 characters. Leave out personal details, contact information and links.";
+export const queryHint = "Describe skills or project work in up to 300 characters. Leave out personal details, contact information and links.";
 
 export function discoveryRequest(input: unknown) {
     if (!input || typeof input !== "object" || Object.keys(input).length !== 2) return null;

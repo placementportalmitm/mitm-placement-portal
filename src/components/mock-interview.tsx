@@ -238,7 +238,7 @@ export function MockInterview({ application, title, studentId, close }: Props) {
                 </fieldset>
                 <div className="space-y-2">
                     <p>Answer three questions about this role. Get a score, specific feedback and an example for each answer.</p>
-                <p className="text-xs leading-5 text-slate-600">Gemini receives the role details and your answers. Leave out names, contact details and confidential information. Recruvia keeps your latest 30 reviews for each interview type on this application. Your answers disappear when you leave the review. HR and TPOs cannot see your results.</p>
+                <p className="text-xs leading-5 text-slate-600">Gemini receives your programme, the role details and your answers. Leave out names, contact details and confidential information. Recruvia keeps your latest 30 reviews for each interview type on this application. Your answers disappear when you leave the review. HR and TPOs cannot see your results.</p>
                 </div>
                 <button className={primary + " w-full"} disabled={!!busy || !history} onClick={start}>Start interview</button>
                 {history ? <History attempts={history} open={setResult} disabled={!!busy} />

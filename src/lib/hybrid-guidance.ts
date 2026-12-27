@@ -10,7 +10,7 @@ const purpose = {
     resume: "Use the examples only to suggest how to demonstrate real work in a bullet with placeholders for evidence. Never extract keywords or qualifications from examples.",
     draft: "Use the closest scenario to make one responsibility testable, with a clear deliverable and quality check. Do not introduce technologies absent from the brief as mandatory skills.",
 };
-type Search = { track: "technical" | "hr"; terms: string[]; task?: keyof typeof purpose };
+type Search = { track: "technical" | "hr"; terms: string[]; coaching?: string; task?: keyof typeof purpose };
 type Prompt = {
     systemInstruction: { parts: { text: string }[] };
     contents: { role: string; parts: { text: string }[] }[];
@@ -46,6 +46,10 @@ export async function embedQuery(query: string, key: string, signal: AbortSignal
 // Run only after each feature's own authorization and quota checks. Never send
 // résumés, interview responses, private feedback or identifiers to the index.
 export async function withGuidance<T extends Prompt>(prompt: T, db: SupabaseClient, key: string, search: Search, signal: AbortSignal) {
+    // Retain trusted programme examples during a search or embedding outage.
+    if (search.coaching) prompt = {
+        ...prompt, systemInstruction: { parts: [...prompt.systemInstruction.parts, { text: search.coaching }] },
+    };
     const query = queryText(search.terms);
     if (!query || signal.aborted) return prompt;
     try {

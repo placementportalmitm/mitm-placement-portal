@@ -238,7 +238,7 @@ export function SkillGap({ job, studentId, close }: Props) {
                             </select>
                         </label>
                     </div>
-                    <p className="text-xs leading-5 text-slate-600">Gemini uses your listed skills, job requirements and study time to suggest exercises. Check its advice against the learning resources. Your saved plan is private to you.</p>
+                    <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, listed skills, job requirements and study time to suggest exercises. Check its advice against the learning resources. Your saved plan is private to you.</p>
                     {coverage.missing.length > 6 && <p>Gemini will prioritize six skills for this plan.</p>}
                     {editing && <p className="font-medium text-amber-900">A new plan replaces your current plan and resets its checklist.</p>}
                     <button disabled={!!busy} className="w-full rounded-lg bg-indigo-600 p-3 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"

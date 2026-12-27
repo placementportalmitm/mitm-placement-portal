@@ -1,5 +1,7 @@
 "use client";
 
+import { ProgrammeContext } from "@/components/programme-provider";
+import { learningContext } from "@/lib/programme-learning";
 import { PortalFrame, Empty } from "@/components/portal-frame";
 import { useFeedback, OfferConfirmation } from "@/components/portal-feedback";
 import { DashboardLoading } from "@/components/panel-loading";
@@ -487,7 +489,8 @@ export default function StudentDashboard() {
             setDriveFilters({...initialDriveFilters,status:eligible?"eligible":"all"});
             visit(id ? "drive-"+id : "campus-drives");
         };
-        return <PortalFrame agentDock role="Student Portal" name={profile.full_name} detail={profile.usn}
+        return <ProgrammeContext.Provider value={learningContext(programmes, profile.branch, profile.department)}>
+        <PortalFrame agentDock role="Student Portal" name={profile.full_name} detail={profile.usn}
             active={section} items={studentNav} select={key => visit(key === "overview" ? "" : key)} logout={handleLogout}
             actions={<>
                 <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
@@ -633,7 +636,8 @@ export default function StudentDashboard() {
                 </>}
             </div>
             <AgentBar key={profile.id} profile={profile} jobs={jobs} applications={applications} edit={edit}/>
-        </PortalFrame>;
+        </PortalFrame>
+        </ProgrammeContext.Provider>;
     }
 
     // --- VIEW 2: PROFILE FORM (with validation) ---
@@ -807,11 +811,11 @@ export default function StudentDashboard() {
 
                         {/* Skills */}
                         <div className="mt-5 bg-indigo-50 p-4 rounded-xl border border-indigo-100">
-                            <label className="block text-sm font-bold text-indigo-900 mb-1">Technical Skills (For AI Matching)</label>
-                            <p className="text-xs text-indigo-600 mb-3">List your skills here. Gemini AI will match these against HR job descriptions.</p>
+                            <label className="block text-sm font-bold text-indigo-900 mb-1">Skills for placement matching</label>
+                            <p className="text-xs text-indigo-600 mb-3">Separate skills with commas. Recruiters can search these skills when you apply.</p>
                             <input
                                 type="text"
-                                placeholder="e.g. React, Next.js, Python, PostgreSQL, Machine Learning"
+                                placeholder="e.g. Excel, AutoCAD, sales forecasting, Python"
                                 name="skills" value={skillsText}
                                 onChange={(e) => setSkillsText(e.target.value)}
                                 className="block w-full rounded-md border border-indigo-300 px-3 py-2 text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"

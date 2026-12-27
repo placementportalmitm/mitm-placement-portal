@@ -182,7 +182,7 @@ export function SkillAssessment(props: Props) {
     }}>
         <summary className="cursor-pointer font-bold text-indigo-900">Skill quizzes and mastery</summary>
         <div className="mt-3 space-y-4">
-            <p className="text-xs leading-5 text-slate-600">Five Gemini questions per quiz. Your scores are private to this drive and do not affect placement eligibility.</p>
+            <p className="text-xs leading-5 text-slate-600">Gemini uses your programme and selected skill to create five questions. Your scores are private to this drive and do not affect placement eligibility.</p>
             <label className="block font-semibold">Quiz skill
                 <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 font-normal"
                     value={selected} onChange={e => setSelected(e.target.value)}>

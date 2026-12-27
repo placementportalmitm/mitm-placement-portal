@@ -1,3 +1,5 @@
+import { programmes } from "@/lib/programmes";
+import { programmeInstruction, studentContext } from "@/lib/programme-learning";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
@@ -59,16 +61,18 @@ export async function POST(request: Request) {
         const { data: { user }, error } = await db.auth.getUser(token);
         if (error || !user) return reply({ error: "Sign in again to continue." }, 401);
         const params = { p_revision: input.revision, p_skills_version: input.skillsVersion };
-        const prepared = await db.rpc("student_career_guidance", { ...params, p_action: "prepare" });
+        const [prepared, context] = await Promise.all([
+            db.rpc("student_career_guidance", { ...params, p_action: "prepare" }), studentContext(db, user.id, programmes).catch(() => null),
+        ]);
         if (prepared.error) return databaseError(prepared.error.code);
         const state = prepared.data as CareerState;
         const skills = careerSkills(parseSkills(state.skills));
-        if (!skills.length) return reply({ error: "Add technical skills to your profile before generating guidance." }, 422);
+        if (!skills.length) return reply({ error: "Add your skills to your profile before generating guidance." }, 422);
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
         const prompt = await withGuidance(careerPrompt(skills, input), db, key, {
-            task: "career", track: "technical", terms: [...input.interests, ...skills],
+            coaching: programmeInstruction(context, "career"), task: "career", track: "technical", terms: [...input.interests, ...skills],
         }, signal);
         const send = () => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },

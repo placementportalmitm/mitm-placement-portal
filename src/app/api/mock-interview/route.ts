@@ -1,3 +1,5 @@
+import { programmes } from "@/lib/programmes";
+import { programmeInstruction, studentContext } from "@/lib/programme-learning";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { setTimeout as wait } from "node:timers/promises";
@@ -58,9 +60,9 @@ export async function POST(request: Request) {
         }
 
         // Recheck ownership and fetch only the official role details on both requests.
-        const { data: job, error: access } = await db.rpc("mock_interview", {
+        const [{ data: job, error: access }, context] = await Promise.all([db.rpc("mock_interview", {
             p_application: input.application, p_track: input.track, p_action: "prepare",
-        });
+        }), input.action === "start" ? studentContext(db, user.id, programmes).catch(() => null) : null]);
         if (access?.code === "42501") return reply({ error: "Choose a drive you applied to." }, 403);
         if (access?.code === "PT429") return reply({ error: limit }, 429);
         if (access || !job) return reply({ error: "Could not check your application. Try again." }, 503);
@@ -69,6 +71,7 @@ export async function POST(request: Request) {
         }
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
         const prompt = await withGuidance(interviewPrompt(job, input), db, key, {
+            coaching: input.action === "start" ? programmeInstruction(context, "interview") : "",
             task: input.action === "start" ? "interview" : "review", track: input.track,
             terms: [
                 ...(input.track === "hr" ? ["teamwork motivation communication priorities"] : []),

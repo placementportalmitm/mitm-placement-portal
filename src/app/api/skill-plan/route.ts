@@ -1,3 +1,5 @@
+import { programmes } from "@/lib/programmes";
+import { programmeInstruction, studentContext } from "@/lib/programme-learning";
 import { quizPrompt, readQuiz, type Assessment } from "@/lib/skill-assessment";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
@@ -61,7 +63,9 @@ export async function POST(request: Request) {
         if (error || !user) return reply({ error: "Sign in again to continue." }, 401);
 
         const params = { p_job: input.job, p_revision: input.revision, p_id: input.id };
-        const prepared = await db.rpc("student_skill_plan", { ...params, p_action: "prepare" });
+        const [prepared, context] = await Promise.all([
+            db.rpc("student_skill_plan", { ...params, p_action: "prepare" }), studentContext(db, user.id, programmes).catch(() => null),
+        ]);
         if (prepared.error) return databaseError(prepared.error.code);
         const state = prepared.data as SkillState;
         const coverage = skillCoverage(state.required, state.listed);
@@ -91,15 +95,16 @@ export async function POST(request: Request) {
         const prompt = skill
             ? await withGuidance(practice ? quizPrompt(skill, state, practice) :
                 notesPrompt(state, skill, coverage.matched, coverage.matched.includes(skill), input.minutes), db, key,
-                { track: "technical", terms: [skill, state.title], task: practice ? "quiz" : "notes" }, signal)
+                { coaching: programmeInstruction(context), track: "technical", terms: [skill, state.title], task: practice ? "quiz" : "notes" }, signal)
             : await withGuidance(studyPrompt(state, coverage, input), db, key,
-                { track: "technical", terms: [...coverage.missing, state.title, ...coverage.matched], task: "plan" }, signal);
-        const send = () => fetch(endpoint, {
+                { coaching: programmeInstruction(context), track: "technical", terms: [...coverage.missing, state.title, ...coverage.matched], task: "plan" }, signal);
+        const send = (body = prompt) => fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(prompt), cache: "no-store", signal,
+            body: JSON.stringify(body), cache: "no-store", signal,
         });
         let response = await send();
-        if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
+        const retried = [502, 503, 504].includes(response.status) && !response.headers.has("retry-after");
+        if (retried) {
             await response.body?.cancel();
             await wait(1200, undefined, { signal });
             response = await send();
@@ -108,7 +113,15 @@ export async function POST(request: Request) {
         if (!response.ok) return reply({ error: unavailable }, 503);
         const generated = await readCandidate(response);
         if (practice) {
-            const questions = readQuiz(generated, practice.last);
+            let questions = readQuiz(generated, practice.last);
+            // One retry total, inside the original timeout. Never reuse a rejected answer as input.
+            if (!questions && generated && !retried) {
+                const repair = { text: "Create a fresh set of five short, different questions with four unique choices each. Use plain words for symbols. Recheck every answer index, explanation and revision." };
+                const retry = await send({ ...prompt, systemInstruction: { parts: [...prompt.systemInstruction.parts, repair] } });
+                if (retry.status === 429) return reply({ error: limit }, 429);
+                if (!retry.ok) return reply({ error: unavailable }, 503);
+                questions = readQuiz(await readCandidate(retry), practice.last);
+            }
             if (!questions) return reply({ error: "Gemini returned an incomplete or repeated quiz. Please retry." }, 502);
             const saved = await db.rpc("skill_assessment", {
                 ...quizParams, p_action: "create", p_attempt: practice.last?.id ?? null, p_questions: questions,

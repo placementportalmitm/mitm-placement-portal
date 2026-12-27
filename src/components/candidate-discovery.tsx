@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { discoveryRequest, queryHint, type DiscoveryHit, type DiscoveryResult } from "@/lib/candidate-discovery";
 
@@ -21,6 +21,17 @@ export function CandidateDiscovery({ job, roster, search, onChange }: Props) {
     const stale = search && search.roster !== roster;
     const suggestion = job.required_skills?.slice(0, 5).join(", ");
     useEffect(() => () => request.current?.abort(), []);
+
+    // Limit the lifetime of snippets in an open tab after a student withdraws.
+    const expire = useEffectEvent(() => {
+        onChange(null);
+        setError("Results expired. Search again for the latest shared details.");
+    });
+    useEffect(() => {
+        if (!result) return;
+        const timer = window.setTimeout(() => expire(), 120000);
+        return () => window.clearTimeout(timer);
+    }, [result]);
 
     function reset() {
         request.current?.abort();
@@ -91,13 +102,13 @@ export function CandidateDiscovery({ job, roster, search, onChange }: Props) {
             {(pending || result || error) && <button type="button" onClick={reset}
                 className="px-2 py-2 font-semibold text-indigo-800 hover:underline">{pending ? "Cancel search" : "Clear discovery"}</button>}
         </form>
-        <p className="text-xs leading-5 text-slate-600">Search this drive’s applicants by skills and related concepts. Only your query goes to Gemini. Omit personal details.</p>
+        <p className="text-xs leading-5 text-slate-600">Search this drive’s applicants by profile skills and optional student-confirmed résumé and project details. Gemini processes your query. Omit personal details.</p>
         {error && <p role="alert" className="font-medium text-red-800">{error} The applicant list is unchanged.</p>}
         {stale ? <p role="status" className="font-medium text-amber-900">Applicants or skills changed. Search again or clear discovery.</p> :
             result && <div role="status" className="space-y-1 border-t border-indigo-200 pt-3 leading-5">
                 <p className="font-semibold text-indigo-950">{result.hits.length} {result.hits.length === 1 ? "match" : "matches"} for “{result.query}” before filters</p>
                 {!result.semantic ? <p className="text-amber-900">Gemini unavailable. Showing keyword matches only.</p> :
-                    <p className="text-xs text-slate-700">Keyword and semantic ranks have equal weight. Semantic search covered {result.indexed} of {result.profiles} skill profiles. Job match percentages stay unchanged.</p>}
+                    <p className="text-xs text-slate-700">Keyword and semantic ranks have equal weight. Semantic search covered {result.indexed} of {result.profiles} profiles. Job match percentages stay unchanged.</p>}
             </div>}
     </section>;
 }
@@ -105,8 +116,10 @@ export function CandidateDiscovery({ job, roster, search, onChange }: Props) {
 export function DiscoveryEvidence({ hit, position }: { hit: DiscoveryHit; position: number }) {
     return <div className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs lg:col-span-4 lg:col-start-2">
         <span className="rounded-md bg-indigo-100 px-2 py-1 font-bold text-indigo-900">Search rank #{position}</span>
-        {hit.fts_rank && <span className="font-medium text-teal-800">Keyword #{hit.fts_rank} · {hit.evidence.join(", ")}</span>}
-        {hit.semantic_rank && <span className="font-medium text-violet-800">Semantic #{hit.semantic_rank}</span>}
-        {!hit.fts_rank && <span className="text-slate-600">Related skills only. Verify the profile before deciding.</span>}
+        {hit.fts_rank && <span className="font-medium text-teal-800">Keyword #{hit.fts_rank}{hit.evidence.length > 0 && " · Profile skills · " + hit.evidence.join(", ")}</span>}
+        {hit.semantic_rank && <span className="font-medium text-violet-800">Semantic #{hit.semantic_rank}{hit.semantic_source && " · " + hit.semantic_source}</span>}
+        {hit.resume_matches?.map(label => <span key={label} className="w-full text-slate-800 [overflow-wrap:anywhere]"><strong>Student-confirmed résumé</strong> · {label}</span>)}
+        {hit.project_matches?.map(label => <span key={label} className="w-full text-slate-800 [overflow-wrap:anywhere]"><strong>Student-confirmed project</strong> · {label}</span>)}
+        {!hit.fts_rank && <span className="text-slate-600">Related concepts only. Verify the profile before deciding.</span>}
     </div>;
 }
