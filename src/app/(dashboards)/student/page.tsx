@@ -493,7 +493,9 @@ export default function StudentDashboard() {
         <PortalFrame agentDock role="Student Portal" name={profile.full_name} detail={profile.usn}
             active={section} items={studentNav} select={key => visit(key === "overview" ? "" : key)} logout={handleLogout}
             actions={<>
-                <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now} />
+                <AskRecruvia key={"ask-" + profile.id} student={profile} jobs={jobs} gaps={profileGaps} now={now}
+                    applications={applications} offers={offerLoadError ? null : offers} driveError={driveLoadError}
+                    drives={drives} refresh={refreshActivity} />
                 <NotificationCentre key={profile.id} studentId={profile.id} jobs={jobs} refresh={refreshActivity}
                     onRevealDrive={() => setDriveFilters(initialDriveFilters)} />
             </>}>

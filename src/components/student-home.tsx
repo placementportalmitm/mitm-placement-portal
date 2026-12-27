@@ -102,10 +102,22 @@ const assistants=[
     {name:"Mock interview",icon:MessagesSquare,help:"Practise technical or HR questions for a role you applied to."},
     {name:"Résumé check",icon:FileSearch,help:"Compare your uploaded résumé with a job description."},
 ];
+export type ToolSelection = { index: number; job: StudentDrive; application?: string };
+export function PreparationTool({ selection, profile, edit, close }: Pick<StudentProps,"profile"|"edit"> & {
+    selection: ToolSelection; close: () => void;
+}) {
+    const { index, job, application } = selection;
+    if (index === 0) return <SkillGap studentId={profile.id} job={job} close={close}/>;
+    if (index === 1 && application) return <MockInterview application={application}
+        title={[job.company_name,job.title].filter(Boolean).join(" · ")} studentId={profile.id} close={close}/>;
+    if (index === 2) return <ResumeAnalysis job={job} studentId={profile.id} hasResume={!!profile.resume_url} editProfile={edit} close={close}/>;
+    return null;
+}
+
 export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"profile"|"jobs"|"applications"|"edit">) {
     const [compact,setCompact]=useState(false);
     const [index,setIndex]=useState(0);
-    const [selection,setSelection]=useState<{index:number; job:StudentDrive; application?:string}|null>(null);
+    const [selection,setSelection]=useState<ToolSelection|null>(null);
     const dialog=useRef<HTMLDialogElement>(null);
     const launcher=useRef<HTMLButtonElement>(null);
     const options=jobs.filter(j=>index===1 ? applications?.some(a=>a.job_id===j.id) : !j.cancelled_at);
@@ -140,8 +152,6 @@ export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"pro
                     {index===1?"After you apply, select the role here to start practising.":"Choose Career guidance to start exploring roles."}
                     <a href={index===1?"#campus-drives":"#career"} onClick={()=>dialog.current?.close()}>{index===1?"Explore drives":"Career guidance"} →</a></Empty>}</div>
         </dialog>
-        {selection?.index===0&&<SkillGap studentId={profile.id} job={selection.job} close={close}/>}
-        {selection?.index===1&&selection.application&&<MockInterview application={selection.application} title={[selection.job.company_name,selection.job.title].filter(Boolean).join(" · ")} studentId={profile.id} close={close}/>}
-        {selection?.index===2&&<ResumeAnalysis job={selection.job} studentId={profile.id} hasResume={!!profile.resume_url} editProfile={edit} close={close}/>}
+        {selection && <PreparationTool selection={selection} profile={profile} edit={edit} close={close}/>}
     </>;
 }

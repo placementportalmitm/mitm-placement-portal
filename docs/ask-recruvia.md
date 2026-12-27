@@ -13,16 +13,28 @@ A second TPO cannot overwrite a newer version from an old draft. Reload to revie
 
 ## For students
 
-Open **Student Portal → Ask Recruvia**. Ask a general placement question and expand the numbered citation for the published wording. A TPO-added clause can appear directly as the answer. If the rules do not cover a question, check with the placement office. **Check my eligibility** displays requirements and the current application check for a drive already available on the dashboard. Refresh the dashboard to get the latest drive details.
+Open **Student Portal → Ask Recruvia**. Try any of these conversations.
 
-Do not put personal information in a question. The question and, when relevant, the preceding question are used for retrieval. The chat is held in browser memory and cleared when the dialog closes. Recruvia stores a per-account rate counter, not chat transcripts. No profile, PDF, drive records or other student data are sent from the dashboard to the chatbot.
+- Choose **Check my eligibility** and a drive. Ask “When does it close?” or “What skills are required?” Switch with “What about [company name]?” Use the full company or role as listed. If several jobs match, select the intended role. The eligibility preview uses the dashboard checks. The application still goes through the usual submission and database checks.
+- Ask “My interview schedule”, then “Where is it?” Open the application for the full invitation. You can also open an applied role’s mock interview, the skill gap analysis or the résumé ATS check. The assistant does not submit applications or respond to offers.
+- Ask “Can I apply after accepting an offer?”, then “What if I decline it?” Expand the numbered citation to compare the explanation with the published wording. **View placement rules** shows the current version. A clause marked as related is background only. Ask the placement office before relying on an exception or an unpublished detail.
+
+The assistant refreshes drive and activity data when opened. Reload the dashboard after a profile correction. Dashboard replies use the current dashboard state, so they may change as new data arrives. Supported English phrases and company or job names route these questions locally. If a follow-up is misunderstood, name the role or ask the full question again.
+
+Keep names, account numbers, USNs, contact details and links out of questions. The app blocks some common identifier formats, but cannot detect every personal detail. Policy searches can send your typed question and one earlier topic to Gemini. Follow-ups from a private offer or interview use a generic policy subject. The assistant does not attach your profile, PDFs or application records. The last ten turns are in browser memory until you clear or close the chat. The portal keeps a per-account rate counter.
 
 ## Retrieval and verification
 
-An authenticated, active student can ask up to eight questions per minute. The server checks the role before generating an embedding. PostgreSQL ranks full-text hits and 768-dimensional Gemini matches with cosine similarity of at least 0.63. Each contributes 1 / (60 + rank) with equal weight. The top three clauses are drawn only from the current version and exact rule text. The separate coaching examples and applicant search data are outside this index.
+An authenticated, active student can ask up to eight policy searches per minute. The server checks the role before generating an embedding. PostgreSQL ranks full-text hits and 768-dimensional Gemini matches with cosine similarity of at least 0.63. Each contributes 1 / (60 + rank) with equal weight. The top three clauses are drawn only from the current version and exact rule text. The separate coaching examples and applicant search data are outside this index.
 
-Gemini selects relevant IDs from this bounded evidence. The server accepts only IDs in those results and rechecks the current version, wording and student access before returning citations. Students see published text or a fixed explanation verified against identical wording. An unsupported question has no generated policy answer. During an AI outage the app can show keyword matches as related sources. The TPO can retry missing semantic indexing without publishing another version.
+Gemini selects relevant IDs from this bounded evidence. A follow-up to a cited answer carries the published version. If that version changed, the chat drops stale answers and requests the full question again. The server accepts only IDs in those results and rechecks the current version, wording and student access before returning citations. Students see published text or a fixed explanation verified against identical wording. An unsupported question has no generated policy answer. During an AI outage the app can show keyword matches as related sources. The TPO can retry missing semantic indexing without publishing another version.
 
 Run the three rulebook migrations in timestamp order. The first vector seed was created using `node --env-file=.env.local scripts/embed-placement-rules.mjs <new-file.sql>`. Future TPO edits are indexed during publication. No manual SQL is needed for routine changes.
 
 Run `supabase/tests/student_policy_search.sql` only against staging and `node --test tests/*.test.mjs` locally. Check that a second editor gets a conflict, a new rule is citable, retiring it removes it from subsequent answers, unapproved users cannot publish and other dashboards cannot access private chat. Test the stale acceptance dialog and verify earlier receipts remain unchanged.
+
+## Phase 6.4.3 checks
+
+Run `node --test tests/assistant-guide.test.mjs tests/policy-assistant.test.mjs` for routing, topic changes, ambiguous wording, identifier rejection and source validation. The student navigation test in `scripts/staging-check.mjs` uses the seeded staging dashboard at 360 px. It checks switching companies, focus styling, button sizing, clearing a chat and keeping dashboard checks out of the policy endpoint.
+
+For a live check with the six starter clauses, ask the offer question above, follow with “What if I decline it?” and “And if I accept it?” and verify that all three answers cite the same published one-offer clause. Ask “What is the exact fine for missing a round?” and confirm no amount is invented. Repeat this check against updated expectations when the placement office changes the rulebook.

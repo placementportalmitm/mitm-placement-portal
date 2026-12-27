@@ -21,6 +21,46 @@ async function panel(p, id) {
     assert.equal(p.url(), url);
 }
 
+async function assistant(s) {
+    const requests = [];
+    const record = r => { if (new URL(r.url()).pathname === "/api/ask-recruvia") requests.push(r.method()); };
+    s.on("request", record);
+    await click(s, "Ask Recruvia");
+    const dialog = s.getByRole("dialog", {name:"Ask Recruvia"});
+    const input = dialog.getByLabel("Placement question");
+    const latest = dialog.getByRole("log").locator(":scope > div").last();
+    const ask = async text => { await input.fill(text); await input.press("Enter"); };
+    assert.ok((await button(dialog, "Check my eligibility").boundingBox()).width > 150);
+    await ask("Am I eligible for North Labs Demo?");
+    await latest.getByText(/meet the current dashboard checks/).waitFor();
+    await ask("When does it close?");
+    await latest.getByText(/Apply by/).waitFor();
+    assert.match(await latest.innerText(), /North Labs Demo/);
+    await ask("What skills are required?");
+    await latest.getByText(/Python, SQL, Git/).waitFor();
+    await ask("What about South Labs Demo?");
+    await latest.getByText(/React, TypeScript/).waitFor();
+    assert.match(await latest.innerText(), /South Labs Demo/);
+    // Keep the focus cue on the rounded container. The global outline used to draw a second box.
+    await input.focus();
+    await input.press("ArrowLeft");
+    assert.equal(await input.evaluate(el => getComputedStyle(el).outlineStyle), "none");
+    assert.ok(await input.evaluate(el => el.parentElement.matches(":focus-within")));
+    assert.ok(await dialog.getByRole("button").evaluateAll(buttons =>
+        buttons.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1)));
+    await ask("student@example.invalid");
+    await dialog.getByRole("alert").waitFor();
+    await click(dialog, "Clear chat");
+    await ask("When is it?");
+    await latest.getByText(/Do you mean/).waitFor();
+    await s.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    await s.waitForFunction(() => !history.state?.rvPanel);
+    s.off("request", record);
+    assert.deepEqual(requests, []);
+    console.log("Mobile assistant, company switching, focus, clearing and local dashboard checks passed");
+}
+
 async function student(s) {
     await click(s, "My profile");
     await click(s, "Edit Profile");
@@ -51,6 +91,7 @@ async function student(s) {
     await click(s, "Ask Recruvia");
     await panel(s, "assistant");
     await s.setViewportSize({width: 360, height: 760});
+    await assistant(s);
     await click(s, "AI agents");
     await panel(s, "agents");
     await click(s, "More sections");

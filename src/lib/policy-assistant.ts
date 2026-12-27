@@ -7,23 +7,26 @@ export type PolicyReply = {
     mode: "answer" | "related" | "unknown";
     sources: Pick<RuleHit, "id" | "rule" | "title" | "explanation">[];
     semantic: boolean;
+    verificationUnavailable?: boolean;
 };
 
 export const privacyHint = "Ask a general placement question in 300 characters or fewer. Leave out names, contact details, USNs and links.";
-export const noAnswer = "The published placement rules don’t answer that question. Check the drive details or ask the placement office.";
+export const noAnswer = "I couldn’t verify an answer in the current rules. Check the drive notice or ask the placement office before acting.";
 export const relatedOnly = "I couldn’t verify a direct answer. These published rules may help. Check with the placement office if you’re unsure.";
 
 function safeText(value: unknown): value is string {
     return typeof value === "string" && value.length <= 300 && /\p{L}/u.test(value) &&
-        !/@|https?:|www\.|\b\d[a-z]{2}\d{2}[a-z]{2}\d{3}\b|(?:\d[\s().+-]*){7}|\0/i.test(value);
+        !/@|https?:|www\.|(?:github|linkedin)\.com\/|[\u200b-\u200f\ufeff]|\b\d[a-z]{2}\d{2}[a-z]{2,3}\d{3}\b|(?:\d[\s().+-]*){7}|\p{Cc}/iu.test(value.normalize("NFKC"));
 }
 
 export function policyQuestion(value: unknown) {
-    if (!value || typeof value !== "object" || Object.keys(value).some(key => key !== "question" && key !== "previous")) return null;
-    const { question, previous } = value as Record<string, unknown>;
+    if (!value || typeof value !== "object" || Object.keys(value).some(key => key !== "question" && key !== "previous" && key !== "previousVersion")) return null;
+    const { question, previous, previousVersion } = value as Record<string, unknown>;
     if (!safeText(question) || (previous !== undefined && !safeText(previous))) return null;
+    if (previousVersion !== undefined && (typeof previousVersion !== "number" || !Number.isSafeInteger(previousVersion) || previousVersion < 1 || !previous)) return null;
     const clean = (text: string) => text.trim().replace(/\s+/g, " ");
-    return { question: clean(question), previous: typeof previous === "string" ? clean(previous) : undefined };
+    return { question: clean(question), previous: typeof previous === "string" ? clean(previous) : undefined,
+        ...(typeof previousVersion === "number" ? { previousVersion } : {}) };
 }
 
 export type PolicyQuestion = NonNullable<ReturnType<typeof policyQuestion>>;
@@ -35,13 +38,16 @@ export function policyPrompt(input: PolicyQuestion, hits: RuleHit[]) {
         "Use the previous question only to resolve a follow-up such as 'What if I decline it?'.",
         "Only the supplied rule text can establish policy. If unrelated, ambiguous or unsupported, return an empty list.",
         "Do not infer sanctions, exceptions, dates, specific clothing, missing documents, salary rules or individual outcomes.",
+        "A rule on attendance cannot establish a fine or a penalty. A dress code rule cannot establish which clothes are allowed unless it explicitly lists them.",
+        "If a question asks for a number, date, time, sanction, payment or exception, select a rule only if the requested detail is explicitly stated.",
+        "For an ambiguous pronoun without a clear subject return no IDs. The current question takes precedence over earlier topics.",
         "A general question about checking drive eligibility, CGPA, branch or backlogs can use the rule about reviewing drive requirements.",
-        "An offer question about upgrading to a higher tier is covered by the rule on accepting an offer.",
+        "Only answer a question about moving to a higher tier if a supplied rule explicitly addresses further applications.",
     ].join(" ");
     return {
         systemInstruction: { parts: [{ text: instruction }] },
         contents: [{ role: "user", parts: [{ text: JSON.stringify({
-            ...input, rules: hits.map(({ id, rule }) => ({ id, rule })),
+            question: input.question, previous: input.previous, rules: hits.map(({ id, rule }) => ({ id, rule })),
         }) }] }],
         generationConfig: {
             temperature: 0, maxOutputTokens: 600, responseMimeType: "application/json",
@@ -58,9 +64,28 @@ export function policyReply(version: number, hits: RuleHit[], semantic: boolean,
     const ids: unknown = (generated as { ids?: unknown } | null)?.ids;
     const valid = Array.isArray(ids) && ids.length <= 3 && new Set(ids).size === ids.length &&
         ids.every(id => Number.isInteger(id) && hits.some(h => h.id === id));
-    const chosen = valid ? hits.filter(h => ids.includes(h.id)) : hits.filter(h => h.fts_rank !== null).slice(0, 2);
+    const chosen = valid ? ids.map(id => hits.find(hit => hit.id === id)!) : hits.filter(h => h.fts_rank !== null).slice(0, 2);
     const sources = chosen.map(({ id, rule, title, explanation }) => ({
         id, rule, title, explanation: valid ? explanation : null,
     }));
-    return { version, semantic, sources, mode: !sources.length ? "unknown" : valid ? "answer" : "related" };
+    return { version, semantic, sources, verificationUnavailable: !valid && hits.length > 0, mode: !sources.length ? "unknown" : valid ? "answer" : "related" };
+}
+
+// A selector can identify a related clause without establishing the specific detail asked for.
+// In those cases label it as background, and keep the published text available to inspect.
+export function checkSupport(question: string, reply: PolicyReply): PolicyReply {
+    if (reply.mode !== "answer") return reply;
+    const evidence = reply.sources.map(s => s.rule).join(" ");
+    const checks: [RegExp, RegExp][] = [
+        [/\b(fines?|fee|penalty|penalties|punish\w*|sanctions?|blacklist\w*|suspend\w*|ban\w*)\b/i,
+            /\b(fines?|fee|penalty|penalties|punish\w*|sanctions?|blacklist\w*|suspend\w*|ban\w*)\b/i],
+        [/\b(how (?:many|much|long)|what (?:time|date)|minimum|maximum|cut.?off|stipend|salary)\b/i,
+            /\d|\b(one|two|three|none|zero|unlimited|no minimum|no maximum)\b/i],
+    ];
+    const details = /\b(?:jeans|shoes|sneakers|blazer|tie|shirt|uniform|saree|exceptions?|waivers?|\d+(?:\.\d+)?)\b/gi;
+    const stated = new Set(evidence.toLowerCase().match(details));
+    const unsupported = question.toLowerCase().match(details)?.some(word => !stated.has(word)) ||
+        checks.some(([ask, answer]) => ask.test(question) && !answer.test(evidence));
+    if (!unsupported) return reply;
+    return { ...reply, mode: "related", sources: reply.sources.map(s => ({...s, explanation:null})) };
 }

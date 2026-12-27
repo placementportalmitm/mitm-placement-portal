@@ -33,7 +33,7 @@
 .rv-rail nav {flex:1;overflow:auto;scrollbar-width:thin;padding:0 4px 12px;margin-inline:-4px}
 .rv-nav-item>p {color:#747f98;font-size:10px;text-transform:uppercase;letter-spacing:.13em;font-weight:700;margin:24px 14px 11px}
 .rv-nav-item:first-of-type>p {margin-top:12px}
-.rv-nav-item button,.rv-command header,.rv-account,.rv-office,.rv-crumb,.rv-top,.rv-tools,.rv-tools button,.rv-jump kbd,.rv-command form,.rv-command header strong {
+.rv-nav-item button,.rv-command header,.rv-account,.rv-office,.rv-crumb,.rv-top,.rv-tools,.rv-tools>button,.rv-jump kbd,.rv-command form,.rv-command header strong {
     display:flex;align-items:center;
 }
 .rv-nav-item button {gap:12px;width:100%;padding:11px 13px;min-height:45px;border-radius:13px;font-weight:530;color:#525e77;text-align:left;margin:3px 0;font-size:13.5px}
@@ -59,12 +59,17 @@
 .rv-crumb strong {color:var(--foreground);font-weight:620}
 .rv-tools {gap:14px}
 .rv-tools .rv-avatar,.rv-mobile-brand,.rv-dock {display:none}
-.rv-tools button {justify-content:center;gap:8px;height:38px;border-radius:13px;font-size:13px}
+.rv-tools>button {justify-content:center;gap:8px;height:38px;border-radius:13px;font-size:13px}
 .rv-jump {color:var(--rv-muted);padding:0 9px 0 13px;background:#f6f8fc;border:1px solid var(--rv-line);min-width:181px}
 .rv-jump kbd {gap:2px;padding:2px 5px;background:white;border:1px solid #dfe3ee;border-radius:6px;font-size:11px;margin-left:auto}
 .rv-tools .rv-ask {color:#4b35bc;background:linear-gradient(115deg,#eeedff,#f6ecff);font-weight:630;padding:0 14px;border:1px solid #e5e2ff}
 .rv-bell {width:38px;position:relative;background:white;color:#253352;border:1px solid var(--rv-line)}
-.rv-tools button:hover {box-shadow:0 4px 14px #686fb125;border-color:#cacafa}
+.rv-tools>button:hover {box-shadow:0 4px 14px #686fb125;border-color:#cacafa}
+.rv-app .rv-chat-input>input:focus-visible {outline:none}
+.rv-chat-input:focus-within {border-color:#635bdf;box-shadow:0 0 0 3px #635bdf19}
+@media (forced-colors:active) {
+    .rv-chat-input:focus-within {outline:2px solid Highlight;outline-offset:2px}
+}
 .rv-count {background:#ec4761;position:absolute;top:-6px;right:-7px;font-size:10px;font-weight:700;min-width:19px;border:2px solid white;border-radius:16px;color:white;padding:1px 4px}
 .rv-content {padding:26px clamp(20px,3vw,54px) 50px;max-width:1550px;margin:auto;outline:none;min-width:0}
 .rv-page {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:22px}

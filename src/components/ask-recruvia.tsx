@@ -1,66 +1,30 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
-import { openPanel } from "./portal-navigation";
+import { ArrowUp, BookOpen, CalendarDays, ClipboardCheck, FileText, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { noAnswer, policyQuestion, privacyHint, relatedOnly, type PolicyReply } from "@/lib/policy-assistant";
-import { applicationBlockReason, type StudentAcademics } from "@/lib/drive-eligibility";
-import { acceptsApplications } from "@/lib/drive-search";
-import type { StudentDrive } from "./drive-details";
+import { isPlacementRules } from "@/lib/placement-rules";
+import { policyQuestion, privacyHint, type PolicyReply } from "@/lib/policy-assistant";
+import { followUps, needsDrive, planQuestion, policyContext, type Plan } from "@/lib/assistant-guide";
+import { DashboardAnswer, driveName, RuleAnswer, type Dashboard, type Navigate } from "./assistant-answers";
+import { PreparationTool, type ToolSelection } from "./student-home";
+import { openPanel, visit } from "./portal-navigation";
 
-type Props = { student: StudentAcademics & { id: string }; jobs: StudentDrive[]; now: number; gaps: string[] | null };
-type Turn = { question: string; answer: PolicyReply };
+type Props = Dashboard & { refresh: (id:string)=>Promise<void>; drives: (id?:string, eligible?:boolean)=>void };
+type Turn = { question: string; plan: Plan; answer?: PolicyReply; anchor?: string };
 const examples = [
-    "Can I apply after accepting an offer?",
-    "What if I miss a round?",
-    "Can I apply with a backlog?",
+    { icon:ClipboardCheck, label:"Check my eligibility" },
+    { icon:CalendarDays, label:"My interview schedule" },
+    { icon:FileText, label:"Can I apply after accepting an offer?" },
+    { icon:BookOpen, label:"View placement rules" },
 ];
-const link = "font-semibold text-indigo-700 hover:underline";
 
-function DriveCheck({ student, jobs, now, gaps }: Props) {
-    const [id, setId] = useState("");
-    const job = jobs.find(j => j.id === id);
-    const status = !job ? "" : job.cancelled_at ? "This drive was cancelled." :
-        job.application_status ? "You already applied. Check My Applications for your status." :
-        !acceptsApplications(job, now) ? "Applications closed." :
-        applicationBlockReason(student, job, gaps) ?? "You meet the current profile and academic checks. Review the rules when applying.";
-    return <div className="mt-3 rounded-lg border border-indigo-100 bg-white p-3">
-        <label className="block font-semibold text-slate-900">Check a drive
-            <select className="mt-2 block w-full min-w-0 rounded-lg border border-slate-300 bg-white p-2 text-sm font-normal"
-                value={id} onChange={e => setId(e.target.value)}>
-                <option value="">Choose a campus drive</option>
-                {jobs.map(item => <option key={item.id} value={item.id}>{[item.company_name, item.title].filter(Boolean).join(" · ")} · {item.ctc_lpa} LPA</option>)}
-            </select>
-        </label>
-        {job && <div role="status" className="mt-2 space-y-1 leading-5">
-            <p className="font-semibold text-indigo-900">{status.includes("listed above") ? "Complete your profile before applying." : status}</p>
-            <p className="font-medium">{[job.company_name, job.title].filter(Boolean).join(" · ")}</p>
-            <p>Minimum CGPA {job.min_cgpa} · Your CGPA {student.cgpa ?? "missing"}</p>
-            <p>Active backlogs allowed · {job.max_backlogs_allowed} · Yours {student.active_backlogs ?? "missing"}</p>
-            <p>Branches · {job.allowed_departments?.join(", ") || "Check with the placement office"}</p>
-            <p>Deadline · {new Date(job.deadline).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})} IST</p>
-            <p className="text-xs text-slate-500">From Campus Drives and your dashboard. Your records stay out of the AI request.</p>
-        </div>}
-    </div>;
-}
-
-function Answer({ answer }: { answer: PolicyReply }) {
-    return <div className="space-y-2 rounded-xl rounded-tl-sm border border-slate-200 bg-white p-4 leading-6">
-        <p className="text-xs font-bold text-indigo-800">Placement rules · Version {answer.version}</p>
-        {answer.mode === "unknown" && <p>{noAnswer}</p>}
-        {answer.mode === "related" && <p>{relatedOnly}</p>}
-        {answer.sources.map(source => <div key={source.id}>
-            <p>{source.explanation || source.rule}</p>
-            {source.explanation && source.explanation !== source.rule ?
-                <details className="mt-1 text-xs">
-                    <summary className={"cursor-pointer " + link}>Rule {source.id} · {source.title}</summary>
-                    <blockquote className="my-2 border-l-2 border-indigo-200 pl-3 text-sm text-slate-700">{source.rule}</blockquote>
-                </details> :
-                <p className="text-xs font-semibold text-indigo-700">Rule {source.id} · Published wording</p>}
-        </div>)}
-        {!answer.semantic && <p className="text-xs text-amber-900">Semantic search unavailable. Checked keywords only.</p>}
-    </div>;
+function suggestions(turn: Turn) {
+    if (needsDrive(turn.plan.topic) && !turn.plan.drive) return [];
+    if (turn.plan.topic==="policy" && turn.answer?.mode==="answer" && turn.answer.sources.some(s=>/\boffers?\b/i.test(s.rule))) {
+        return ["What if I decline it?", "Can I apply to a higher tier?", "Show my offers"].filter(item=>item!==turn.question);
+    }
+    return followUps[turn.plan.topic].filter(item=>item!==turn.question);
 }
 
 export function AskRecruvia(props: Props) {
@@ -71,94 +35,162 @@ export function AskRecruvia(props: Props) {
     const [draft, setDraft] = useState("");
     const [error, setError] = useState("");
     const [waiting, setWaiting] = useState("");
-    const [check, setCheck] = useState(false);
+    const [tool, setTool] = useState<ToolSelection|null>(null);
+    const [changed, setChanged] = useState(false);
+    const last = turns.at(-1);
     useEffect(() => () => pending.current?.abort(), []);
     useEffect(() => {
-        if (dialog.current?.open) end.current?.scrollIntoView({ block: "nearest" });
-    }, [turns, waiting, error, check]);
+        if (!dialog.current?.open) return;
+        const frame=requestAnimationFrame(()=>{
+            const area=end.current?.parentElement;
+            const latest=area?.querySelector<HTMLElement>("[data-current]");
+            if (latest && area && latest.offsetHeight>area.clientHeight) latest.scrollIntoView({block:"start"});
+            else end.current?.scrollIntoView({block:"nearest"});
+        });
+        return ()=>cancelAnimationFrame(frame);
+    }, [turns, waiting, error]);
 
     function clear() {
         pending.current?.abort();
         pending.current = null;
-        setDraft(""); setError(""); setTurns([]); setWaiting(""); setCheck(false);
+        setDraft(""); setError(""); setTurns([]); setWaiting(""); setChanged(false);
     }
 
-    async function ask(question: string) {
+    // Only internal, read-only destinations can be opened from an answer.
+    const open: Navigate = (destination, job) => {
+        dialog.current?.close();
+        if (destination==="drives" || destination==="eligible") return props.drives(job?.id, destination==="eligible");
+        if (destination==="applications") return visit(job ? "application-"+job.id : "my-applications");
+        if (destination==="offers") return visit(props.offers?.length ? "official-offers" : "my-applications");
+        if (destination==="profile") return visit("edit-profile");
+        if (destination==="support") return visit("placement-support");
+        if (destination==="career") return visit("career");
+        if (!job || job.cancelled_at) return;
+        const application = props.applications?.find(a=>a.job_id===job.id)?.id;
+        if (destination==="mock" && !application) return visit("my-applications");
+        setTool({job,application,index:destination==="skills"?0:destination==="mock"?1:2});
+    };
+
+    function append(turn:Turn) {
+        const version=turn.answer?.version;
+        const newVersion=!!version && turns.some(t=>t.answer && t.answer.version!==version);
+        setChanged(newVersion);
+        setTurns(old=>[...(newVersion ? [] : old.slice(-9)),turn]);
+    }
+
+    async function ask(question:string) {
         if (pending.current) return;
-        const previous = turns.at(-1);
-        const input = policyQuestion({ question, previous: previous?.answer.mode === "answer" ? previous.question : undefined });
+        const input=policyQuestion({question});
         if (!input) return setError(privacyHint);
-        const controller = new AbortController();
-        pending.current = controller;
-        setError(""); setWaiting(input.question); setDraft("");
+        const plan=planQuestion(input.question,props.jobs,last?.plan,last?.anchor);
+        setError(""); setDraft("");
+        if (plan.topic!=="policy" && plan.topic!=="rules") {
+            append({question:input.question,plan});
+            return;
+        }
+        const previous=policyContext(input.question,last?.anchor,last?.plan);
+        const controller=new AbortController();
+        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(38000)]);
+        pending.current=controller;
+        setWaiting(input.question);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session || session.user.id !== props.student.id) throw Error("Sign in again to ask a question.");
-            const res = await fetch("/api/ask-recruvia", {
-                method: "POST", cache: "no-store",
-                signal: AbortSignal.any([controller.signal, AbortSignal.timeout(38000)]),
-                headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
-                body: JSON.stringify(input),
+            const {data:{session}}=await supabase.auth.getSession();
+            signal.throwIfAborted();
+            if (!session || session.user.id!==props.student.id) throw Error("Sign in again to ask a question.");
+            if (plan.topic==="rules") {
+                const {data,error}=await supabase.rpc("current_placement_rules").abortSignal(signal).single();
+                signal.throwIfAborted();
+                if (error || !isPlacementRules(data)) throw Error("I couldn’t load the current rulebook. Please retry.");
+                append({question:input.question,plan,answer:{version:data.version,mode:"answer",semantic:false,
+                    sources:data.rules.map((rule,i)=>({rule,id:i+1,title:null,explanation:null}))}});
+                return;
+            }
+            const res=await fetch("/api/ask-recruvia",{
+                method:"POST",cache:"no-store",signal,
+                headers:{Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},
+                body:JSON.stringify({question:input.question, ...(previous ? {previous,previousVersion:last?.answer?.version} : {})}),
             });
-            const answer = await res.json();
+            const answer=await res.json();
+            signal.throwIfAborted();
+            if (res.status===409) {
+                setTurns([]); setChanged(true);
+                throw Error("Please ask again using the full question.");
+            }
             if (!res.ok || !Array.isArray(answer?.sources)) throw Error(answer?.error || "Please retry your question.");
-            if (controller.signal.aborted) return;
-            setTurns(old => [...old.filter(t => t.answer.version === answer.version).slice(-9), { question: input.question, answer }]);
-            if (/backlog|arrears|cgpa|branch|department|eligib|deadline|cut.?off|why can.t i apply/i.test(input.question)) setCheck(true);
+            append({question:input.question,plan,answer,
+                anchor:answer.mode==="answer" ? (previous || input.question) : undefined});
         } catch (e) {
             if (controller.signal.aborted) return;
             setDraft(input.question);
-            setError(e instanceof Error && e.name === "Error" ? e.message : "Could not reach Ask Recruvia. Please try again.");
+            setError(e instanceof Error && e.name==="Error" ? e.message : "I couldn’t verify the current rules. Try again or open the rulebook.");
         } finally {
-            if (pending.current === controller) { pending.current = null; setWaiting(""); }
+            if (pending.current===controller) { pending.current=null; setWaiting(""); }
         }
     }
 
     return <>
-        <button type="button" className="rv-ask" aria-label="Ask Recruvia"
-            aria-haspopup="dialog" onClick={() => openPanel(dialog.current, "assistant")}><Sparkles size={17}/><span>Ask Recruvia</span></button>
+        {tool && <PreparationTool profile={props.student} selection={tool} edit={()=>visit("edit-profile")} close={()=>setTool(null)}/>}
+        <button type="button" className="rv-ask" aria-label="Ask Recruvia" aria-haspopup="dialog" onClick={()=>{
+            openPanel(dialog.current,"assistant");
+            void props.refresh(props.student.id);
+        }}><Sparkles size={17}/><span>Ask Recruvia</span></button>
         <dialog data-panel="assistant" ref={dialog} aria-label="Ask Recruvia" onClose={clear}
-            className="m-auto w-[min(94vw,39rem)] overflow-hidden rounded-2xl bg-white text-sm text-slate-800 shadow-xl backdrop:bg-slate-950/50">
-            <div className="flex max-h-[90dvh] flex-col">
-                <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
-                    <div><h2 className="text-xl font-bold text-slate-950">Ask Recruvia</h2>
-                        <p className="text-xs text-slate-600">Placement rules and drive eligibility</p>
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-3">
-                        {!!(turns.length || waiting) && <button type="button" className={link} onClick={clear}>Clear chat</button>}
-                        <button className="rounded-lg border border-slate-200 px-3 py-2 font-semibold" onClick={() => dialog.current?.close()}>Close</button>
-                    </div>
+            className="m-auto w-[min(95vw,41rem)] overflow-hidden rounded-3xl bg-white p-0 text-sm text-slate-800 shadow-2xl backdrop:bg-slate-950/45">
+            <div className="flex h-[min(90dvh,44rem)] flex-col">
+                <header className="flex shrink-0 items-center gap-3 border-b border-slate-100 px-4 py-3 sm:px-6">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-indigo-100 text-indigo-700"><Sparkles size={21}/></span>
+                    <div className="mr-auto"><h2 className="text-base font-bold text-slate-950 sm:text-lg">Ask Recruvia</h2>
+                        <p className="hidden text-xs text-slate-500 sm:block">Placement rules, preparation and your dashboard</p></div>
+                    {!!(turns.length || waiting || draft) && <button className="py-2 text-xs font-semibold text-indigo-700" onClick={clear}>Clear chat</button>}
+                    <button aria-label="Close" className="rounded-full bg-slate-100 p-2.5 hover:bg-slate-200" onClick={()=>dialog.current?.close()}><X size={17}/></button>
                 </header>
-                <div className="min-h-0 space-y-4 overflow-y-auto bg-slate-50 p-5 [overflow-wrap:anywhere]">
-                    {!turns.length && !waiting && <div>
-                        <p className="mb-3 font-semibold">What would you like to know?</p>
-                        <div className="flex flex-wrap gap-2">{examples.map(q =>
-                            <button key={q} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left font-medium text-indigo-800 hover:bg-indigo-50"
-                                onClick={() => ask(q)}>{q}</button>)}</div>
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-slate-50 p-4 [overflow-wrap:anywhere] sm:p-6">
+                    {changed && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">The placement rules changed. I cleared the previous conversation.</p>}
+                    {!turns.length && !waiting && <div className="space-y-4">
+                        <div><h3 className="text-xl font-bold tracking-tight text-slate-950">What can I help you with?</h3>
+                            <p className="mt-1 leading-5 text-slate-600">Ask about a drive by company or role. You can follow up with “When does it close?”</p></div>
+                        <div className="grid gap-2 sm:grid-cols-2">{examples.map(({icon:Icon,label})=>
+                            <button key={label} className="flex items-center gap-3 rounded-2xl border border-indigo-100 bg-white p-3.5 text-left font-semibold text-indigo-950 transition-colors hover:border-indigo-300 hover:bg-indigo-50" onClick={()=>ask(label)}>
+                                <Icon size={19} className="shrink-0 text-indigo-600"/>{label}
+                            </button>)}</div>
                     </div>}
-                    <div role="log" aria-label="Conversation" className="space-y-4">
-                        {turns.map((turn,i) => <div key={i} className="space-y-3">
-                            <p className="ml-auto w-fit max-w-[88%] rounded-xl rounded-br-sm bg-indigo-700 px-4 py-3 text-white">{turn.question}</p>
-                            <Answer answer={turn.answer} />
+                    <div role="log" aria-label="Conversation" className="space-y-5">
+                        {turns.map((turn,i)=><div key={i} data-current={turn===last && !waiting && !error ? "" : undefined} className="space-y-3">
+                            <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-indigo-700 px-4 py-2.5 font-medium text-white">{turn.question}</p>
+                            <div className="space-y-2.5 rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-4 leading-6">
+                                {turn.answer ? turn.plan.topic==="rules" ?
+                                    <><p className="font-semibold">Published placement rules · Version {turn.answer.version}</p>
+                                    <ol className="list-decimal space-y-2.5 pl-5 marker:font-semibold marker:text-indigo-700">
+                                        {turn.answer.sources.map(item=><li key={item.id}>{item.rule}</li>)}
+                                    </ol></> : <RuleAnswer answer={turn.answer} open={open}/> :
+                                <DashboardAnswer data={props} plan={turn.plan} open={open} interactive={turn===last && !waiting}
+                                    choose={job=>append({question:driveName(job),plan:{topic:turn.plan.topic,drive:job.id}})}/>}
+                            </div>
                         </div>)}
-                        {waiting && <div role="status"><p className="font-semibold">{waiting}</p><p>Checking the current rulebook…</p></div>}
+                        {waiting && <div role="status" className="space-y-2"><p className="font-semibold">{waiting}</p>
+                            <div className="flex items-center gap-2 text-indigo-800"><span className="size-4 rounded-full border-2 border-indigo-200 border-t-indigo-700 motion-safe:animate-spin"/>
+                                Checking published rules…
+                                <button className="ml-auto font-semibold" onClick={()=>{
+                                    pending.current?.abort();pending.current=null;setDraft(waiting);setWaiting("");
+                                }}>Cancel</button>
+                            </div></div>}
                     </div>
-                    {error && <p role="alert" className="text-rose-800">{error}</p>}
-                    {!!props.jobs.length && <div>
-                        <button className={link} aria-expanded={check} onClick={() => setCheck(!check)}>{check ? "Hide drive check" : "Check my eligibility"}</button>
-                        {check && <DriveCheck {...props} />}
+                    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-800">{error}</p>}
+                    {last && !waiting && !error && <div className="flex flex-wrap gap-2">
+                        {suggestions(last).map(item=><button key={item} onClick={()=>ask(item)}
+                            className="rounded-2xl border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-indigo-800 hover:bg-indigo-50">{item}</button>)}
                     </div>}
-                    <div ref={end} />
+                    <div ref={end}/>
                 </div>
-                <form onSubmit={e => {e.preventDefault(); void ask(draft);}} className="space-y-2 border-t border-slate-200 p-4">
-                    <div className="flex gap-2">
+                <form onSubmit={e=>{e.preventDefault();void ask(draft);}} className="shrink-0 space-y-2 border-t border-slate-100 p-3 sm:px-5">
+                    <div className="rv-chat-input flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 pl-3.5 motion-safe:transition-shadow">
                         <input aria-label="Placement question" maxLength={300} value={draft} disabled={!!waiting}
-                            placeholder="Ask about placement rules…" onChange={e => setDraft(e.target.value)}
-                            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2.5" />
-                        <button className="rounded-lg bg-indigo-700 px-4 py-2.5 font-semibold text-white disabled:opacity-50"
-                            disabled={!!waiting || !draft.trim()}>Send</button>
+                            placeholder={last ? "Ask a follow-up…" : "Ask about placements…"} onChange={e=>{setDraft(e.target.value);setError("");}}
+                            className="min-w-0 flex-1 bg-transparent py-1.5 text-base"/>
+                        <button aria-label="Send" className="rounded-xl bg-indigo-700 p-2.5 text-white disabled:bg-indigo-200"
+                            disabled={!!waiting || !draft.trim()}><ArrowUp size={19}/></button>
                     </div>
-                    <p className="text-xs leading-5 text-slate-600">Gemini receives your question and, for context, the previous question. Omit personal details. Closing clears this chat.</p>
+                    <p className="text-xs leading-4 text-slate-500">Dashboard checks stay in the portal. Gemini may receive a policy question and its earlier topic. Omit personal details. Closing clears chat.</p>
                 </form>
             </div>
         </dialog>

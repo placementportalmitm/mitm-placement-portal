@@ -1,7 +1,7 @@
 import { readCandidate } from "@/lib/gemini-job-description";
 import { embedQuery } from "@/lib/hybrid-guidance";
 import { policyError, policySession, readPolicyBody, reply } from "@/lib/policy-server";
-import { policyPrompt, policyQuestion, policyReply, privacyHint, type RuleHit } from "@/lib/policy-assistant";
+import { checkSupport, policyPrompt, policyQuestion, policyReply, privacyHint, type RuleHit } from "@/lib/policy-assistant";
 
 export const maxDuration = 45;
 const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
@@ -24,6 +24,7 @@ export async function POST(request: Request) {
 
         const prepared = await db.rpc("student_policy_search", { p_action: "prepare" });
         if (prepared.error || !prepared.data) return policyError(prepared.error?.code);
+        if (input.previousVersion && prepared.data.version !== input.previousVersion) return policyError("PT409");
         const revision = prepared.data.revision;
         const key = process.env.GEMINI_API_KEY?.trim();
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30000)]);
@@ -35,9 +36,9 @@ export async function POST(request: Request) {
         if (found.error || !Array.isArray(found.data?.hits)) return policyError(found.error?.code);
         const hits: RuleHit[] = found.data.hits;
         const ids = key && hits.length ? await selectRules(key, policyPrompt(input, hits), signal).catch(() => null) : null;
-        const answer = policyReply(found.data.version, hits, !!vector, ids);
+        const answer = checkSupport(input.question, policyReply(found.data.version, hits, !!vector, ids));
         // Reject stale citations even if the TPO publishes while Gemini is responding.
-        const checked = await db.rpc("student_policy_search", { p_action: "confirm", p_revision: revision });
+        const checked = await db.rpc("student_policy_search", { p_action: "confirm", p_revision: revision }).abortSignal(request.signal);
         if (checked.error || checked.data?.version !== answer.version) return policyError(checked.error?.code);
         return reply(answer);
     } catch {

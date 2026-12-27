@@ -86,7 +86,7 @@
     .rv-content {padding:16px 15px calc(95px + env(safe-area-inset-bottom))}
     .rv-page {gap:16px}
     .rv-columns {grid-template-columns:minmax(0,1fr)}
-    .rv-tools button,.rv-tools .rv-ask {width:35px;min-width:0;height:35px;padding:0;border-radius:12px}
+    .rv-tools>button,.rv-tools .rv-ask {width:35px;min-width:0;height:35px;padding:0;border-radius:12px}
     .rv-tools .rv-avatar {border-radius:50%}
     .rv-tools .rv-ask span,.rv-jump span,.rv-jump kbd {display:none}
     .rv-tools {gap:6px}
