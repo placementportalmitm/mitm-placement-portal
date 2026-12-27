@@ -2,12 +2,14 @@ export type Terms = { matched: string[]; missing: string[] };
 export type Check = { label: string; found: boolean; tip: string };
 export type Advice = { title: string; action: string; example: string };
 export type ResumeReport = {
-    score: number;
+    score: number | null;
     required: Terms;
     keywords: Terms;
     checks: Check[];
     breakdown: { label: string; points: number; max: number }[];
     suggestions: Advice[];
+    // Verified phrases suggested by the model are for coaching only.
+    extra?: Terms;
 };
 
 export function resumeRequest(input: unknown) {
@@ -22,7 +24,7 @@ export function resumeChecks(text: string): Check[] {
     return [
         { label: "Contact email", found: /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(text),
             tip: "Include a professional email address as selectable text." },
-        { label: "Education", found: /\b(education|academics?|qualifications?|degrees?|b\.?\s?tech|bachelor)\b/i.test(text),
+        { label: "Education", found: /\b(education|academics?|qualifications?|degrees?|b\.?\s?tech|bachelor|m\.?\s?tech|mba|mca)\b/i.test(text),
             tip: "Add an Education section with your degree and graduation year." },
         { label: "Skills", found: /\b(skills?|technologies|tech stack|competencies|toolkit)\b/i.test(text),
             tip: "Group the tools you can use under a clear Skills heading." },
@@ -38,7 +40,7 @@ export function jobText(text: string, limit: number) {
 
 export function resumeBody(text: string) {
     // A portfolio URL or contact address is not evidence of a skill.
-    return text.replace(/\S+@\S+|(?:https?:\/\/|www\.)\S+/gi, " ").replace(/\s+/g, " ").trim();
+    return text.normalize("NFKC").replace(/\S+@\S+|(?:https?:\/\/|www\.)\S+/gi, " ").replace(/\s+/g, " ").trim();
 }
 
 export function scoreResume(required: Terms, keywords: Terms, checks: Check[], suggestions: Advice[]): ResumeReport | null {

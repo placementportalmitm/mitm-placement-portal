@@ -5,7 +5,7 @@ import { readCandidate, draftLimiter } from "@/lib/gemini-job-description";
 import { resumePrompt, readResumeAdvice, roleOverlap } from "@/lib/gemini-resume";
 import { ownResume, resumeText } from "@/lib/resume-pdf";
 import { jobText, resumeBody, resumeChecks, resumeRequest, scoreResume } from "@/lib/resume-analysis";
-import { descriptionKeywords, matchResumeTerms, parseSkills } from "@/lib/skill-matching";
+import { descriptionKeywords, matchResumeTerms, parseSkills, scoringKeywords } from "@/lib/skill-matching";
 
 export const maxDuration = 60;
 const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
@@ -73,7 +73,6 @@ export async function POST(request: Request) {
             return reply({ error: "This drive needs a usable job description or required skill list." }, 422);
         }
         const key = process.env.GEMINI_API_KEY?.trim();
-        if (!key) return reply({ error: unavailable }, 503);
         if (!allowReview(user.id, Date.now())) return reply({ error: limit }, 429);
         // No file URL, student ID, PDF or job description is accepted from the browser.
         const file = await db.storage.from("student-documents").download(path);
@@ -84,27 +83,35 @@ export async function POST(request: Request) {
         const checks = resumeChecks(content);
         const skills = matchResumeTerms(body, required);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(40000)]);
-        const prompt = await withGuidance(resumePrompt(job, skills, checks, roleOverlap(job.description, body)), db, key, {
-            task: "resume", track: "technical", terms: [job.title, ...required, job.description.slice(0, 400)],
-        }, signal);
-        const send = () => fetch(endpoint, {
-            method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(prompt), cache: "no-store", signal,
-        });
-        let response = await send();
-        if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
-            await response.body?.cancel();
-            await wait(1200, undefined, { signal });
-            response = await send();
+        // Calculate the estimate from the same published requirements on every run.
+        // The model can add coaching, never change the estimate or suppress a usable review.
+        const terms = scoringKeywords(job.description, required);
+        const keywords = matchResumeTerms(body, terms);
+        const report = scoreResume(skills, keywords, checks, []) ??
+            { score: null, required: skills, keywords, checks, suggestions: [], breakdown: [] };
+        if (!key) return reply({ report });
+        try {
+            const prompt = await withGuidance(resumePrompt(job, skills, checks, roleOverlap(job.description, body)), db, key, {
+                task: "resume", track: "technical", terms: [job.title, ...required, job.description.slice(0, 400)],
+            }, signal);
+            const send = () => fetch(endpoint, {
+                method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+                body: JSON.stringify(prompt), cache: "no-store", signal,
+            });
+            let response = await send();
+            if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
+                await response.body?.cancel();
+                await wait(1200, undefined, { signal });
+                response = await send();
+            }
+            if (!response.ok) return reply({ report });
+            const advice = readResumeAdvice(await readCandidate(response));
+            if (!advice) return reply({ report });
+            const extra = descriptionKeywords(job.description, [...required, ...terms], advice.keywords);
+            return reply({ report: { ...report, suggestions: advice.suggestions, extra: matchResumeTerms(body, extra) } });
+        } catch {
+            return reply({ report });
         }
-        if (response.status === 429) return reply({ error: limit }, 429);
-        if (!response.ok) return reply({ error: unavailable }, 503);
-        const advice = readResumeAdvice(await readCandidate(response));
-        if (!advice) return reply({ error: "Gemini returned an incomplete review. Please try again." }, 502);
-        const terms = descriptionKeywords(job.description, required, advice.keywords);
-        const report = scoreResume(skills, matchResumeTerms(body, terms), checks, advice.suggestions);
-        if (!report) return reply({ error: "No specific keywords could be verified for this role." }, 422);
-        return reply({ report });
     } catch {
         return reply({ error: unavailable }, 503);
     }

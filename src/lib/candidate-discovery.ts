@@ -45,3 +45,13 @@ export function rankApplicants(rows: Application[], hits: DiscoveryHit[]) {
         return [row];
     });
 }
+
+export function discoveryCounts(hits: DiscoveryHit[]) {
+    let both = 0, keywords = 0, related = 0;
+    for (const hit of hits) {
+        if (hit.fts_rank && hit.semantic_rank) both++;
+        else if (hit.fts_rank) keywords++;
+        else if (hit.semantic_rank) related++;
+    }
+    return { both, keywords, related };
+}

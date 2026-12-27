@@ -4,17 +4,19 @@ Open **HR → View Applicants → Candidate discovery**. Describe skills or use 
 
 ## Scope and privacy
 
-The search API validates the session and checks drive ownership under Supabase RLS before calling Gemini. The database checks the current approval, active HR role, assignment and cancellation state again at query time. The function runs with the caller's grants and row policies. It can search only submitted applications on that drive.
+The search API validates the session and checks drive ownership under Supabase RLS before calling Gemini. The database checks the current approval, active HR role, assignment and cancellation state again at query time. The public function calls a private function that checks the assigned recruiter and active student before reading scoped evidence. It can search only submitted applications on that drive.
 
-Only the technical query goes to Gemini for embedding. Avoid personal data in the query. Common identifiers and links are rejected. The SQL search uses existing skill labels and vectors. It does not open PDFs, private professional profiles, interview feedback or practice results. The endpoint does not save query history. A skill match describes a student's listed skills and does not verify project experience.
+Only the technical query goes to Gemini for embedding. Avoid personal data in the query. Common identifiers and links are rejected. The SQL search uses skill labels and embeddings plus per-application résumé and project excerpts explicitly shared by the student. Students can withdraw these from future searches. It does not open PDFs, private professional profiles, interview feedback or practice results. The endpoint does not save query history. A skill match describes a student's listed skills and does not verify project experience.
 
 ## Ranking
 
-1. PostgreSQL normalizes skill aliases and punctuation, stems terms, and forms an OR query over the lexemes. It ranks matching profiles with `ts_rank`. The list shows up to eight matching labels per applicant.
-2. The same Gemini embedding model and 3,072 dimensions used for existing application scores embed the query. PostgreSQL ranks by cosine distance. Similarity must be at least 0.62. This starting value was checked on synthetic examples and should be evaluated on a larger labelled set. Missing or zero vectors contribute no semantic rank.
+1. PostgreSQL normalizes skill aliases and punctuation, stems terms, and forms an OR query over the lexemes. It ranks distinct terms and excludes an isolated generic keyword in longer specific queries. Confirmed matching evidence breaks a lexical tie. The list shows up to eight matching labels per applicant.
+2. The better of the profile and shared-evidence distances yields one semantic rank. The same Gemini embedding model and 3,072 dimensions used for existing application scores embed the query. PostgreSQL ranks by cosine distance. Similarity must be at least 0.62. This starting value was checked on synthetic examples and should be evaluated on a larger labelled set. Missing or zero vectors contribute no semantic rank.
 3. Both lists cover the drive before filters. A tied score shares a rank. Each list contributes `1 / (60 + rank)` starting at one. An absent rank contributes zero. The sum determines display order with application ID resolving ties. The original job match percentage is unchanged. Discovery never shortlists or rejects anyone.
 
 The list, board and Excel export use the ranked subset. The list shows ranks within the drive even when filters hide higher results. A changed set of applicants or skill labels requires a fresh search. If Gemini is unavailable the interface indicates keyword-only results.
+
+See the [Phase 6.4 benchmark and independent review instructions](ai-evaluation.md) for current measurements.
 
 ## Staging verification
 

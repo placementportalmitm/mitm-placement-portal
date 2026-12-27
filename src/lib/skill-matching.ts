@@ -1,6 +1,10 @@
 const aliases = new Map([
     ["js", "javascript"], ["ts", "typescript"], ["react.js", "react"], ["reactjs", "react"],
     ["node", "node.js"], ["nodejs", "node.js"], ["nextjs", "next.js"],
+    ["powerbi", "power bi"], ["auto cad", "autocad"], ["k8s", "kubernetes"],
+    ["ml", "machine learning"], ["ai", "artificial intelligence"], ["sklearn", "scikit-learn"],
+    ["scikit learn", "scikit-learn"], ["vue.js", "vue"], ["vuejs", "vue"],
+    ["express.js", "express"], ["expressjs", "express"],
     ["postgres", "postgresql"], ["tailwind", "tailwind css"], ["tailwindcss", "tailwind css"],
 ]);
 
@@ -20,6 +24,27 @@ export function mentionsSkill(text: string, name: string) {
         const boundary = value === "js" ? "(?<![\\p{L}\\p{N}_+#.])" : "(?<![\\p{L}\\p{N}_+#])";
         return new RegExp(boundary + escaped + "(?![\\p{L}\\p{N}_+#])", "iu").test(text);
     });
+}
+
+// The same posting should yield the same scored terms on every review.
+// Use a small, auditable cross-programme vocabulary. Generated advice never sets points.
+const roleVocabulary = [
+    "React", "Next.js", "Node.js", "JavaScript", "TypeScript", "Java", "Python", "C++", "C#", ".NET",
+    "PostgreSQL", "SQL", "Git", "Docker", "Kubernetes", "AWS", "Linux", "REST APIs", "software testing",
+    "machine learning", "scikit-learn", "data analysis", "deep learning", "pandas", "data visualization",
+    "Excel", "Tableau", "Power BI", "forecasting", "financial modelling", "accounting", "budgeting",
+    "marketing strategy", "market research", "customer segmentation", "recruitment", "project management",
+    "AutoCAD", "quantity surveying", "construction planning", "cost estimation", "structural analysis",
+    "SolidWorks", "thermodynamics", "manufacturing", "quality control", "circuit design", "Verilog",
+    "embedded systems", "microcontrollers", "IoT", "networking", "digital electronics", "MATLAB",
+    "communication", "presentation", "teamwork", "technical writing",
+];
+
+export function scoringKeywords(description: string, required: string[]) {
+    const seen = new Set(required.map(skillKey));
+    const matches = roleVocabulary.filter(name => !seen.has(skillKey(name)) && mentionsSkill(description, name));
+    return matches.filter(name => ![...required, ...matches].some(longer =>
+        longer.length > name.length && mentionsSkill(longer, name)));
 }
 
 export function matchResumeTerms(text: string, terms: string[]) {

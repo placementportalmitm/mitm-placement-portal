@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { discoveryRequest, queryHint, type DiscoveryHit, type DiscoveryResult } from "@/lib/candidate-discovery";
+import { discoveryCounts, discoveryRequest, queryHint, type DiscoveryHit, type DiscoveryResult } from "@/lib/candidate-discovery";
 
 export type DiscoveryState = { roster: string; result: DiscoveryResult } | null;
 type Props = {
@@ -18,6 +18,7 @@ export function CandidateDiscovery({ job, roster, search, onChange }: Props) {
     const [error, setError] = useState("");
     const request = useRef<AbortController | null>(null);
     const result = search?.result;
+    const counts = discoveryCounts(result?.hits ?? []);
     const stale = search && search.roster !== roster;
     const suggestion = job.required_skills?.slice(0, 5).join(", ");
     useEffect(() => () => request.current?.abort(), []);
@@ -103,10 +104,16 @@ export function CandidateDiscovery({ job, roster, search, onChange }: Props) {
                 className="px-2 py-2 font-semibold text-indigo-800 hover:underline">{pending ? "Cancel search" : "Clear discovery"}</button>}
         </form>
         <p className="text-xs leading-5 text-slate-600">Search this drive’s applicants by profile skills and optional student-confirmed résumé and project details. Gemini processes your query. Omit personal details.</p>
-        {error && <p role="alert" className="font-medium text-red-800">{error} The applicant list is unchanged.</p>}
+        {error && <p role="alert" className="font-medium text-red-800">{error}</p>}
         {stale ? <p role="status" className="font-medium text-amber-900">Applicants or skills changed. Search again or clear discovery.</p> :
             result && <div role="status" className="space-y-1 border-t border-indigo-200 pt-3 leading-5">
                 <p className="font-semibold text-indigo-950">{result.hits.length} {result.hits.length === 1 ? "match" : "matches"} for “{result.query}” before filters</p>
+                {result.hits.length ? <div className="flex flex-wrap gap-2 py-2 text-xs font-semibold">
+                    {counts.both > 0 && <span className="rounded-lg bg-teal-100 px-2.5 py-1 text-teal-900">{counts.both} · Both signals</span>}
+                    {counts.keywords > 0 && <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-800">{counts.keywords} · Keyword only</span>}
+                    {counts.related > 0 && <span className="rounded-lg bg-violet-100 px-2.5 py-1 text-violet-900">{counts.related} · Related only</span>}
+                </div> : <p className="py-1">Try one skill, a common abbreviation or a short description of the work. Clear discovery to see all applicants.</p>}
+                {counts.related > 0 && <p className="text-xs text-slate-700">Related results have no direct keyword match. Check the applicant’s evidence before deciding.</p>}
                 {!result.semantic ? <p className="text-amber-900">Gemini unavailable. Showing keyword matches only.</p> :
                     <p className="text-xs text-slate-700">Keyword and semantic ranks have equal weight. Semantic search covered {result.indexed} of {result.profiles} profiles. Job match percentages stay unchanged.</p>}
             </div>}

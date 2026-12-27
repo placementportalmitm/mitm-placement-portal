@@ -29,6 +29,7 @@ function Keywords({ title, terms }: { title: string; terms: Terms }) {
 
 function Report({ report }: { report: ResumeReport }) {
     return <>
+        {report.score === null ? <p className="rounded-xl bg-slate-50 p-4 text-slate-800">No score available. This drive has too few identifiable skill requirements. You can still review your résumé basics.</p> :
         <section className="space-y-4 rounded-xl bg-indigo-50 p-4 text-indigo-950">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="font-bold">Estimated ATS match</h3>
@@ -44,10 +45,15 @@ function Report({ report }: { report: ResumeReport }) {
             </div>)}
             <details className="text-xs leading-5">
                 <summary className="cursor-pointer font-semibold">How the score works</summary>
-                <p className="mt-2">Each keyword counts once in its group. Required skills are worth 60 points and extra job description keywords selected by Gemini are worth 20. If only one group is available it gets all 80 points. Each résumé basic earns 5 points.</p>
+                <p className="mt-2">Each keyword counts once in its group. Required skills are worth 60 points and additional skills identified from the posting using a fixed list are worth 20. If only one group is available it gets all 80 points. Each résumé basic earns 5 points. Gemini suggestions do not change your score.</p>
                 <p className="mt-1">Wording and text extraction can affect the result. Employers use different screening methods. This estimate has no effect on your application.</p>
             </details>
-        </section>
+        </section>}
+        {report.required.missing.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 leading-6 text-amber-950">
+            <h3 className="font-bold">Where to start</h3>
+            <p>We found {report.required.matched.length} of {report.required.matched.length + report.required.missing.length} required skills in the PDF.
+                If you’ve used <strong>{report.required.missing[0]}</strong>, describe a project, what you did and how you checked the result. Otherwise, practise it in Skill gap analysis.</p>
+        </div>}
         <Keywords title="Required skills" terms={report.required} />
         <Keywords title="Job description keywords" terms={report.keywords} />
         <section className="space-y-3 border-t border-slate-200 pt-4">
@@ -61,7 +67,8 @@ function Report({ report }: { report: ResumeReport }) {
                 </li>)}
             </ul>
         </section>
-        <section className="space-y-3">
+        {report.extra && <Keywords title="Other phrases in the posting · Unscored" terms={report.extra} />}
+        {report.suggestions.length > 0 && <section className="space-y-3">
             <h3 className="font-bold text-slate-950">Gemini suggestions</h3>
             <p className="text-xs leading-5 text-slate-600">Use the examples as templates. Only add skills you can demonstrate and results you can verify.</p>
             {report.suggestions.map((item, index) => <article key={index} className="space-y-2 rounded-xl border border-slate-200 p-4 leading-6">
@@ -69,7 +76,7 @@ function Report({ report }: { report: ResumeReport }) {
                 <p>{item.action}</p>
                 <p className="rounded-lg bg-slate-50 p-3"><strong className="block">Example bullet</strong>{item.example}</p>
             </article>)}
-        </section>
+        </section>}
     </>;
 }
 
@@ -131,13 +138,18 @@ export function ResumeAnalysis({ job, studentId, hasResume, editProfile, close }
                 <p>Upload and save a PDF under Edit Profile, or generate and save one from your student dashboard. Then return to this drive.</p>
                 <button className={primary} onClick={editProfile}>Edit profile</button>
             </> : report ? <>
+                {!report.suggestions.length && <div className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
+                    <p role="status">Gemini suggestions are unavailable. Your keyword and section checks are ready.</p>
+                    <button className={secondary} disabled={busy} onClick={analyze}>{busy ? "Checking again…" : "Retry suggestions"}</button>
+                    {error && <p role="alert">{error}</p>}
+                </div>}
                 <Report report={report} />
                 <p className="text-xs text-slate-600">Only you see this review. Closing it clears the results.</p>
                 <button className={secondary} onClick={editProfile}>Update résumé in profile</button>
             </> : <>
                 <div className="space-y-2 rounded-xl bg-indigo-50 p-4 leading-6 text-indigo-950">
                     <h3 className="font-bold">Compare your saved PDF with this job</h3>
-                    <p>See an estimated ATS score, find missing keywords and get three suggestions for improving your résumé.</p>
+                    <p>Check your skill coverage and résumé sections. Gemini can suggest three improvements. Your estimate is independent of its suggestions.</p>
                 </div>
                 <p className="leading-6">Use an unlocked PDF with selectable text on every page, up to 10 pages and 5 MB.</p>
                 <p className="text-xs leading-5 text-slate-600">Recruvia reads your PDF privately. Gemini receives job details, matching terms and section checks. Your PDF and the extracted document text stay out of the request. The review is temporary and does not affect applications.</p>
