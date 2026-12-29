@@ -56,6 +56,7 @@ async function login(name, path) {
         await p.getByRole("link",{name:"Log in here"}).click();
         await p.waitForURL(origin+"/login");
     }
+    await email.click();
     await email.fill(accounts[name].email);
     await p.locator('input[type=password]').fill(accounts[name].password);
     await btn(p,"Log in").click();

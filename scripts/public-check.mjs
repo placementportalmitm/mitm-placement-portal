@@ -13,6 +13,11 @@ try {
     await p.goto(origin+"/");
     await p.getByLabel("Email address",{exact:true}).waitFor();
     assert.equal(new URL(p.url()).pathname,"/login");
+    for (const selector of ["#email","#password"]) {
+        const field = p.locator(selector);
+        assert.ok(await field.evaluate(el => el.readOnly && !el.value && el.autocomplete==="off"),
+            "The login fields should start blank and wait for interaction");
+    }
     assert.match(await p.title(),/Recruvia/);
     const brand=p.getByRole("img",{name:"Recruvia",exact:true});
     await brand.waitFor();

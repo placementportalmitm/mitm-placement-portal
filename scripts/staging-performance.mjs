@@ -20,7 +20,9 @@ try {
         const errors = [];
         p.on("pageerror",e=>errors.push(e.name));
         await p.goto(base+"/login");
-        await p.getByLabel("Email address",{exact:true}).fill(account.email);
+        const email = p.getByLabel("Email address",{exact:true});
+        await email.click();
+        await email.fill(account.email);
         await p.locator("input[type=password]").fill(account.password);
         await button("Log in").click();
         await p.waitForURL(base+"/"+path);
