@@ -32,7 +32,7 @@ export function generationRequest(brief: JobBrief) {
 // Shared by all structured Gemini features. Bound the decoded stream as well as
 // the advertised size. Never forward partial JSON to a scoring or save step.
 const responseLimit = 256 * 1024;
-export async function readCandidate(response: Response): Promise<unknown> {
+export async function readCandidate(response: Response, onTokens?: (count: number) => void): Promise<unknown> {
     if (!response.ok || Number(response.headers.get("content-length")) > responseLimit) {
         await response.body?.cancel();
         return null;
@@ -52,7 +52,10 @@ export async function readCandidate(response: Response): Promise<unknown> {
             }
             text += decoder.decode(value, { stream: true });
         }
-        return candidateData(JSON.parse(text + decoder.decode()));
+        const body = JSON.parse(text + decoder.decode());
+        const count = body?.usageMetadata?.totalTokenCount;
+        if (Number.isSafeInteger(count) && count >= 0) onTokens?.(count);
+        return candidateData(body);
     } catch {
         await reader.cancel().catch(() => {});
         return null;

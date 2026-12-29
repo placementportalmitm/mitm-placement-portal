@@ -58,6 +58,10 @@ DECLARE
     past jsonb;
     action text;
     invalid jsonb;
+    enhanced jsonb;
+    revision jsonb;
+    updated jsonb;
+    second uuid:=gen_random_uuid();
 BEGIN
     PERFORM set_config('request.jwt.claim.sub',tpo::text,true);
     PERFORM public.review_recruiter(hr,true);
@@ -97,7 +101,7 @@ BEGIN
     EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
     FOREACH person IN ARRAY ARRAY[hr,tpo,current_setting('qa.s2')::uuid] LOOP
         PERFORM set_config('request.jwt.claim.sub',person::text,true);
-        FOREACH action IN ARRAY ARRAY['prepare','save','history','delete'] LOOP
+        FOREACH action IN ARRAY ARRAY['prepare','save','history','delete','retry'] LOOP
             BEGIN
                 PERFORM public.mock_interview(app,'technical',action,attempt,reviews);
                 ASSERT false,'Unauthorized practice';
@@ -119,6 +123,50 @@ BEGIN
         ASSERT false,'Exceeded request budget';
     EXCEPTION WHEN SQLSTATE 'PT429' THEN NULL; END;
     ASSERT public.mock_interview(app,'technical','history')=past;
+    SELECT jsonb_agg(value || jsonb_build_object('score',6,'coach',jsonb_build_object(
+        'level','Standard','marks',jsonb_build_array(2,1,2,1),'skill','SQL','followUp','How did you check?',
+        'reasons',jsonb_build_array('Good','Explain','Good','Be specific'))))
+    INTO enhanced FROM jsonb_array_elements(reviews);
+    FOREACH invalid IN ARRAY ARRAY[
+        jsonb_set(enhanced,'{0,score}','8'),
+        jsonb_set(enhanced,'{0,coach,marks}','[2,1,3,0]'),
+        enhanced #- '{0,coach,reasons,0}',
+        jsonb_set(enhanced,'{1,coach,answer}','"raw input"'),
+        jsonb_set(enhanced,'{0,retry}',enhanced->0),
+        enhanced #- '{1,coach}'
+    ] LOOP
+        BEGIN
+            PERFORM public.mock_interview(app,'technical','save',second,invalid);
+            ASSERT false,'Invalid coaching';
+        EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+    END LOOP;
+    PERFORM public.mock_interview(app,'technical','save',second,enhanced);
+    revision:=jsonb_build_object('index',1,'review',jsonb_set(jsonb_set(enhanced->1,'{coach,marks}','[3,3,2,1]'),'{score}','9'));
+    BEGIN
+        PERFORM public.mock_interview(app,'technical','retry',attempt,revision);
+        ASSERT false,'No revision of a legacy review';
+    EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+    BEGIN
+        PERFORM public.mock_interview(app,'hr','retry',second,revision);
+        ASSERT false,'Wrong track';
+    EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+    BEGIN
+        PERFORM public.mock_interview(app,'technical','retry',second,jsonb_set(revision,'{review,answer}','"draft"'));
+        ASSERT false,'Unexpected answer';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+    updated:=public.mock_interview(app,'technical','retry',second,revision);
+    ASSERT updated=public.mock_interview(app,'technical','retry',second,revision);
+    ASSERT EXISTS (SELECT FROM jsonb_array_elements(updated)
+        WHERE value->>'id'=second::text AND value#>'{reviews,1,retry}'=revision->'review'
+            AND (value->'reviews' #- '{1,retry}')=enhanced);
+    FOREACH invalid IN ARRAY ARRAY[jsonb_set(revision,'{review,strength}','"Changed"'),
+        jsonb_set(revision,'{review,question}','"Other question"'),jsonb_set(revision,'{review,coach,level}','"Guided"')] LOOP
+        BEGIN
+            PERFORM public.mock_interview(app,'technical','retry',second,invalid);
+            ASSERT false,'Changed retry';
+        EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+    END LOOP;
+    ASSERT public.mock_interview(app,'technical','delete',second)=past;
     ASSERT public.mock_interview(app,'technical','delete',attempt)='[]';
     FOR i IN 1..31 LOOP
         past:=public.mock_interview(app,'hr','save',gen_random_uuid(),reviews);

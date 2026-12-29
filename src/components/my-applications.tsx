@@ -27,7 +27,7 @@ type Props = {
 
 export function MyApplications({ studentId, applications, jobs, feedback, refresh }: Props) {
     const [live, setLive] = useState(false);
-    const [practice, setPractice] = useState<{ application: string; title: string } | null>(null);
+    const [practice, setPractice] = useState<{ application: string; title: string; job?: StudentDrive } | null>(null);
     // Keep a draft mounted if a background history refresh fails during editing.
     const [editing, setEditing] = useState<{ jobId: string; title: string; review?: DriveFeedback } | null>(null);
     const [receipt, setReceipt] = useState<{ jobId: string; message: string } | null>(null);
@@ -128,7 +128,7 @@ export function MyApplications({ studentId, applications, jobs, feedback, refres
                                         </span>
                                     </div>
                                     <button type="button" className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 font-semibold text-indigo-800 hover:bg-indigo-100"
-                                        onClick={() => setPractice({ application: app.id,
+                                        onClick={() => setPractice({ application: app.id, job,
                                             title: [job?.company_name, job?.title].filter(Boolean).join(" · ") || "Campus drive" })}>
                                         Mock interview
                                     </button>

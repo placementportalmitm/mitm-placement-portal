@@ -8,7 +8,7 @@ import { skillCoverage, skillKey } from "@/lib/skill-matching";
 import { dailyMinutes, dayRange, durations, learningResource, type Budget, type SkillState, type StudyPlan } from "@/lib/skill-plan";
 import type { StudentDrive } from "./drive-details";
 
-type Props = { job: StudentDrive; studentId: string; close: () => void };
+type Props = { initialSkill?: string; job: StudentDrive; studentId: string; close: () => void };
 const secondary = "rounded-lg border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 const input = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm font-normal text-slate-900";
 
@@ -101,7 +101,7 @@ async function generate(studentId: string, job: string, state: SkillState, budge
     return result.state as SkillState;
 }
 
-export function SkillGap({ job, studentId, close }: Props) {
+export function SkillGap({ job, studentId, close, initialSkill = "" }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const pending = useRef<AbortController | null>(null);
     const [state, setState] = useState<SkillState | null>(null);
@@ -111,7 +111,17 @@ export function SkillGap({ job, studentId, close }: Props) {
     const [reload, setReload] = useState(0);
     const [editing, setEditing] = useState(false);
     const materials = useRef<HTMLDetailsElement>(null);
-    const [selected, setSelected] = useState("");
+    const [selected, setSelected] = useState(initialSkill);
+    const opened = useRef(false);
+    useEffect(() => {
+        if (opened.current || !initialSkill || !materials.current || !state) return;
+        opened.current = true;
+        if (state.required.some(skill => skillKey(skill) === skillKey(initialSkill))) {
+            materials.current.open = true;
+            materials.current.scrollIntoView({ block: "start" });
+            materials.current.querySelector("select")?.focus({ preventScroll: true });
+        }
+    }, [initialSkill, state]);
     function study(skill: string) {
         setSelected(skill);
         if (materials.current) {
@@ -214,7 +224,7 @@ export function SkillGap({ job, studentId, close }: Props) {
                     className="scroll-mt-36 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
                     <summary className="cursor-pointer font-bold text-indigo-950">Videos, study material and AI notes</summary>
                     <StudyMaterials state={state} job={job.id} studentId={studentId} budget={budget} busy={!!busy}
-                        selected={[...coverage.missing, ...coverage.matched].find(s => s === selected) ?? coverage.missing[0] ?? coverage.matched[0]}
+                        selected={[...coverage.missing, ...coverage.matched].find(s => skillKey(s) === skillKey(selected)) ?? coverage.missing[0] ?? coverage.matched[0]}
                         select={setSelected} />
                 </details>}
                 {state.plan && !editing && <>

@@ -108,7 +108,7 @@ export function PreparationTool({ selection, profile, edit, close }: Pick<Studen
 }) {
     const { index, job, application } = selection;
     if (index === 0) return <SkillGap studentId={profile.id} job={job} close={close}/>;
-    if (index === 1 && application) return <MockInterview application={application}
+    if (index === 1 && application) return <MockInterview application={application} job={job}
         title={[job.company_name,job.title].filter(Boolean).join(" · ")} studentId={profile.id} close={close}/>;
     if (index === 2) return <ResumeAnalysis job={job} studentId={profile.id} hasResume={!!profile.resume_url} editProfile={edit} close={close}/>;
     return null;

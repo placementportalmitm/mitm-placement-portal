@@ -1,16 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import type { StudentDrive } from "./drive-details";
+import { InterviewCoach } from "./interview-coach";
 import { supabase } from "@/lib/supabase";
 import { formatStageTime } from "@/lib/application-history";
-import { answerLimit, percentage, progress, type Attempt, type InterviewRequest, type Review, type Session, type Track } from "@/lib/mock-interview";
+import { answerLimit, percentage, practicePlan, progress, type Revision, type Attempt, type InterviewRequest, type Review, type Session, type Track } from "@/lib/mock-interview";
 
-type Props = { application: string; title: string; studentId: string; close: () => void };
+const SkillGap = dynamic(() => import("./skill-gap").then(m => m.SkillGap));
+
+type Props = { job?: StudentDrive; application: string; title: string; studentId: string; close: () => void };
 const primary = "rounded-lg bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50";
 const secondary = "rounded-lg border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 const tracks = {
     technical: { name: "Technical", focus: "Skills, reasoning and trade-offs" },
-    hr: { name: "HR", focus: "Motivation, teamwork and communication" },
+    hr: { name: "HR", focus: "Situation, actions, outcome and reflection" },
 };
 
 async function generate(studentId: string, input: InterviewRequest) {
@@ -25,10 +30,11 @@ async function generate(studentId: string, input: InterviewRequest) {
     return result;
 }
 
-async function journal(application: string, track: Track, action: "history" | "save" | "delete", id?: string, reviews?: Review[]) {
+async function journal(application: string, track: Track, action: "history" | "save" | "delete" | "retry", id?: string, reviews?: Review[] | Revision) {
     const { data, error } = await supabase.rpc("mock_interview", {
         p_application: application, p_track: track, p_action: action, p_attempt: id, p_reviews: reviews,
     });
+    if (error?.code === "PT409") throw new Error("This review has changed. Reopen your practice history to check the saved version.");
     if (error || !Array.isArray(data)) throw new Error("Could not " + (action === "history" ? "load" : action) + " practice history. Please retry.");
     return data as Attempt[];
 }
@@ -38,6 +44,7 @@ function History({ attempts, open, disabled }: { attempts: Attempt[]; open: (att
     return <section aria-label="Practice progress" className="space-y-3 border-t border-slate-200 pt-5">
         <h3 className="font-bold text-slate-900">Your progress</h3>
         {!stats.count ? <p className="text-slate-600">Finish your first round to see your scores here.</p> : <>
+            <p className="text-xs text-slate-600">First answers · {attempts[0].reviews[0]?.coach?.level ?? "Earlier scoring"} rounds only</p>
             <dl className="grid grid-cols-3 gap-2">
                 {Object.entries({ Sessions: stats.count, Latest: stats.latest + "%", Best: stats.best + "%" }).map(([label, number]) =>
                     <div key={label} className="rounded-xl bg-slate-50 p-3">
@@ -47,15 +54,16 @@ function History({ attempts, open, disabled }: { attempts: Attempt[]; open: (att
             </dl>
             {stats.change !== null && <p className="text-sm font-medium text-indigo-800">
                 {stats.change === 0 ? "Same score as last time" :
-                    (stats.change > 0 ? "+" : "−") + Math.abs(stats.change) + " percentage points since the previous round"}
+                    (stats.change > 0 ? "+" : "−") + Math.abs(stats.change) + " percentage points since the previous comparable round"}
             </p>}
             <ul className="divide-y divide-slate-100">
                 {attempts.map(attempt => {
                     const score = percentage(attempt.reviews);
                     return <li key={attempt.id}>
                         <button disabled={disabled} className="flex w-full items-center gap-3 py-3 text-left text-xs hover:text-indigo-700 sm:text-sm" onClick={() => open(attempt)}>
-                            <time className="w-40" dateTime={attempt.completedAt}>{formatStageTime(attempt.completedAt)}</time>
-                            <span className="h-2 flex-1 rounded-full bg-slate-100"><span className="block h-full rounded-full bg-indigo-500" style={{ width: score + "%" }} /></span>
+                            <time className="min-w-0 flex-1" dateTime={attempt.completedAt}>{formatStageTime(attempt.completedAt)}
+                                <span className="block text-slate-600">{attempt.reviews[0]?.coach?.level ?? "Earlier scoring"}</span></time>
+                            <span className="hidden h-2 flex-1 rounded-full bg-slate-100 sm:block"><span className="block h-full rounded-full bg-indigo-500" style={{ width: score + "%" }} /></span>
                             <strong className="shrink-0 whitespace-nowrap">{score}%</strong><span className="shrink-0 whitespace-nowrap font-semibold text-indigo-700">Review →</span>
                         </button>
                     </li>;
@@ -65,29 +73,7 @@ function History({ attempts, open, disabled }: { attempts: Attempt[]; open: (att
     </section>;
 }
 
-function Feedback({ reviews, answers }: { reviews: Review[]; answers: string[] }) {
-    return <section className="space-y-4" aria-label="Interview feedback">
-        <div className="flex items-center gap-4 rounded-xl bg-indigo-50 p-4 text-indigo-950">
-            <strong className="shrink-0 whitespace-nowrap text-3xl">{percentage(reviews)}%</strong>
-            <div><h3 className="font-bold">Practice feedback</h3>
-                <p className="text-xs">Each question counts equally. Gemini can make mistakes.</p>
-            </div>
-        </div>
-        {reviews.map((review, i) => <article key={i} className="space-y-3 rounded-xl border border-slate-200 p-4 leading-relaxed">
-            <div className="flex items-start justify-between gap-3">
-                <h4 className="font-semibold text-slate-950">{i + 1}. {review.question}</h4>
-                <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-2 font-bold">{review.score}/10</span>
-            </div>
-            {answers[i] && <details><summary className="cursor-pointer font-semibold text-indigo-700">Your answer</summary>
-                <p className="mt-1 whitespace-pre-wrap">{answers[i]}</p></details>}
-            <p><strong className="block text-emerald-800">What worked</strong>{review.strength}</p>
-            <p><strong className="block text-amber-900">What to improve</strong>{review.improve}</p>
-            <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3"><strong className="block">Example approach</strong>{review.example}</p>
-        </article>)}
-    </section>;
-}
-
-export function MockInterview({ application, title, studentId, close }: Props) {
+export function MockInterview({ application, job, title, studentId, close }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [track, setTrack] = useState<Track>("technical");
     const [history, setHistory] = useState<Attempt[] | null>(null);
@@ -98,6 +84,10 @@ export function MockInterview({ application, title, studentId, close }: Props) {
     const [index, setIndex] = useState(0);
     const [answers, setAnswers] = useState<string[]>(["", "", ""]);
     const [result, setResult] = useState<{ id: string; reviews: Review[] } | null>(null);
+    const [draft, setDraft] = useState<string | null>(null);
+    const [pending, setPending] = useState<Revision | null>(null);
+    const [lesson, setLesson] = useState("");
+    const plan = practicePlan(history ?? [], track);
     const saved = result && history?.some(attempt => attempt.id === result.id);
 
     useEffect(() => {
@@ -114,6 +104,8 @@ export function MockInterview({ application, title, studentId, close }: Props) {
     }, [application, track, retry]);
 
     function reset() {
+        setDraft(null);
+        setPending(null);
         setSession(null);
         setResult(null);
         setAnswers(["", "", ""]);
@@ -124,6 +116,7 @@ export function MockInterview({ application, title, studentId, close }: Props) {
 
     function leave(exit: boolean) {
         if (busy) return;
+        if (draft !== null && !window.confirm("Discard this revision?")) return;
         if (session && !saved && !window.confirm(result ? "Discard unsaved feedback?" : "End this round and discard your answers?")) return;
         if (exit) close();
         else reset();
@@ -151,6 +144,23 @@ export function MockInterview({ application, title, studentId, close }: Props) {
         });
     }
 
+    function revise(index: number) {
+        if (!result || !saved || !draft?.trim()) return;
+        void run(pending ? "Saving revision…" : "Reviewing revision…", async () => {
+            const revision = pending ?? { index, review: (await generate(studentId, {
+                action: "retry", application, track, attempt: result.id, index, answer: draft,
+            })).review };
+            setPending(revision);
+            const rows = await journal(application, track, "retry", result.id, revision);
+            const updated = rows.find(a => a.id === result.id);
+            if (!updated) throw new Error("Reopen your history to check this round.");
+            setHistory(rows);
+            setResult(updated);
+            setDraft(null);
+            setPending(null);
+        });
+    }
+
     function submit() {
         if (!session || !answers[index].trim()) return;
         if (index < 2) {
@@ -166,7 +176,7 @@ export function MockInterview({ application, title, studentId, close }: Props) {
         });
     }
 
-    return <dialog ref={dialog} aria-labelledby="practice-title" onCancel={e => { e.preventDefault(); leave(true); }}
+    return <><dialog ref={dialog} aria-labelledby="practice-title" onCancel={e => { e.preventDefault(); leave(true); }}
         className="m-auto max-h-[92dvh] w-[94vw] max-w-2xl rounded-2xl bg-white text-left text-sm text-slate-700 shadow-xl backdrop:bg-slate-950/50 [overflow-wrap:anywhere]">
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white p-5 sm:px-7">
             <div>
@@ -187,20 +197,22 @@ export function MockInterview({ application, title, studentId, close }: Props) {
             {result ? <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <button className={secondary} disabled={!!busy} onClick={() => leave(false)}>Back to progress</button>
-                    {saved ? <button className={primary} disabled={!!busy} onClick={start}>Practise again</button>
+                    {saved ? <button className={primary} disabled={!!busy || draft !== null} onClick={start}>Practise again</button>
                         : <button className={primary} disabled={!!busy} onClick={() => void run("Saving feedback…", async () => {
                             setHistory(await journal(application, track, "save", result.id, result.reviews));
                         })}>Retry saving</button>}
                 </div>
-                <Feedback reviews={result.reviews} answers={answers} />
-                {saved && <button className="font-semibold text-rose-700" disabled={!!busy} onClick={() => {
+                <InterviewCoach reviews={result.reviews} answers={answers} track={track} saved={!!saved}
+                    busy={busy} draft={draft} pending={!!pending} revise={revise} skills={job?.required_skills ?? []}
+                    edit={value => { setDraft(value); setPending(null); setError(""); }} study={setLesson} />
+                {saved && <button className="font-semibold text-rose-700" disabled={!!busy || draft !== null} onClick={() => {
                     if (window.confirm("Delete this practice result from your history?")) void run("Deleting result…", async () => {
                         setHistory(await journal(application, track, "delete", result.id));
                         reset();
                     });
                 }}>Delete result</button>}
             </> : session ? <form className="space-y-4" onSubmit={e => { e.preventDefault(); submit(); }}>
-                <p aria-live="polite" className="font-semibold text-indigo-700">Question {index + 1} of 3</p>
+                <p aria-live="polite" className="font-semibold text-indigo-700">Question {index + 1} of 3 · {session.level ?? "Standard"}</p>
                 <div className="flex gap-2" aria-hidden="true">
                     {[0, 1, 2].map(n => <div key={n} className={"h-1.5 flex-1 rounded-full " + (n <= index ? "bg-indigo-600" : "bg-slate-100")} />)}
                 </div>
@@ -237,13 +249,19 @@ export function MockInterview({ application, title, studentId, close }: Props) {
                     </div>
                 </fieldset>
                 <div className="space-y-2">
-                    <p>Answer three questions about this role. Get a score, specific feedback and an example for each answer.</p>
-                <p className="text-xs leading-5 text-slate-600">Gemini receives your programme, the role details and your answers. Leave out names, contact details and confidential information. Recruvia keeps your latest 30 reviews for each interview type on this application. Your answers disappear when you leave the review. HR and TPOs cannot see your results.</p>
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
+                        <strong className="text-indigo-950">{plan.level} · 3 questions</strong>
+                        <p className="mt-1">{plan.focus ? "Practise " + plan.focus.toLowerCase() + " based on your last " + plan.rounds + (plan.rounds === 1 ? " round." : " rounds.") :
+                            "Get a breakdown of each score, then try a follow-up and compare your answers."}</p>
+                    </div>
+                    <p className="text-xs leading-5 text-slate-600">Gemini receives your programme, the role details and your answers. Leave out names, contact details and confidential information. Recruvia keeps your latest 30 reviews for each interview type on this application. Only feedback is saved. It may describe details of your answer. HR and TPOs cannot see your results.</p>
                 </div>
                 <button className={primary + " w-full"} disabled={!!busy || !history} onClick={start}>Start interview</button>
                 {history ? <History attempts={history} open={setResult} disabled={!!busy} />
                     : !error && <p role="status">Loading your progress…</p>}
             </>}
         </div>
-    </dialog>;
+    </dialog>
+        {job && lesson && <SkillGap job={job} initialSkill={lesson} studentId={studentId} close={() => setLesson("")} />}
+    </>;
 }

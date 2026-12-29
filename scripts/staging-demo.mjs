@@ -6,7 +6,9 @@ import { createClient } from "@supabase/supabase-js";
 import pdf from "pdfmake/build/pdfmake.js";
 import fonts from "pdfmake/build/vfs_fonts.js";
 
-const dir = "supabase/local-exports/phase6/";
+const root = "supabase/local-exports/phase6/";
+// Keep interview test credentials separate from existing classroom manifests.
+const dir = root + (process.argv.includes("--interview") ? "interview/" : "");
 const project = "anonuecqvezwckbrriap";
 const url = "https://" + project + ".supabase.co";
 const command = process.argv[2];
@@ -73,7 +75,7 @@ END $$;`);
     console.log("Private demo manifest and setup SQL prepared under " + dir);
     process.exit(0);
 }
-const key = read("publishable.txt");
+const key = readFileSync(root + "publishable.txt", "utf8").trim();
 if (!key.startsWith("sb_publishable_")) throw Error("Staging publishable key required");
 if (["start","build","preview"].includes(command)) {
     const args = command === "build" ? ["build"] : [command === "preview" ? "start" : "dev", "--hostname", "127.0.0.1", "--port", "3217"];
