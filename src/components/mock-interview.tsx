@@ -86,7 +86,7 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
     const [result, setResult] = useState<{ id: string; reviews: Review[] } | null>(null);
     const [draft, setDraft] = useState<string | null>(null);
     const [pending, setPending] = useState<Revision | null>(null);
-    const [lesson, setLesson] = useState("");
+    const [lesson, setLesson] = useState<string | null>(null);
     const plan = practicePlan(history ?? [], track);
     const saved = result && history?.some(attempt => attempt.id === result.id);
 
@@ -202,6 +202,8 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
                             setHistory(await journal(application, track, "save", result.id, result.reviews));
                         })}>Retry saving</button>}
                 </div>
+                {saved && !!job?.required_skills?.length && <button className={secondary + " w-full"}
+                    disabled={!!busy} onClick={() => setLesson("")}>Open today’s preparation plan →</button>}
                 <InterviewCoach reviews={result.reviews} answers={answers} track={track} saved={!!saved}
                     busy={busy} draft={draft} pending={!!pending} revise={revise} skills={job?.required_skills ?? []}
                     edit={value => { setDraft(value); setPending(null); setError(""); }} study={setLesson} />
@@ -262,6 +264,6 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
             </>}
         </div>
     </dialog>
-        {job && lesson && <SkillGap job={job} initialSkill={lesson} studentId={studentId} close={() => setLesson("")} />}
+        {job && lesson !== null && <SkillGap job={job} initialSkill={lesson} studentId={studentId} close={() => setLesson(null)} />}
     </>;
 }

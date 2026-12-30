@@ -7,6 +7,8 @@ import { parseSkills } from "@/lib/skill-matching";
 import type { SkillState, Budget } from "@/lib/skill-plan";
 
 type Props = {
+    selected: string; select: (skill: string) => void;
+    refresh: () => void; back: () => void;
     state: SkillState; job: string; studentId: string; budget: Budget;
     missing: string[]; matched: string[]; study: (skill: string) => void;
 };
@@ -40,7 +42,7 @@ function Feedback({ result, study }: { result: Result; study: () => void }) {
     </div>;
 }
 
-function Practice({ state, job, studentId, budget, skill, missing, study }: Props & { skill: string }) {
+function Practice({ state, job, studentId, budget, skill, study, refresh, back }: Props & { skill: string }) {
     const [data, setData] = useState<Assessment | null>(null);
     const [answers, setAnswers] = useState<number[]>([-1, -1, -1, -1, -1]);
     const [busy, setBusy] = useState("");
@@ -51,7 +53,7 @@ function Practice({ state, job, studentId, budget, skill, missing, study }: Prop
     const panel = useRef<HTMLDivElement>(null);
     const questionPanel = useRef<HTMLFieldSetElement>(null);
     const revision = state.revision;
-    const canStart = missing.includes(skill);
+    const canStart = skill.length <= 100;
 
     useEffect(() => {
         const controller = new AbortController();
@@ -103,6 +105,7 @@ function Practice({ state, job, studentId, budget, skill, missing, study }: Prop
                 if (!response.ok || !payload.practice?.active) throw Error(payload.error || "Could not prepare a quiz.");
                 setData(payload.practice);
             }
+            refresh();
             setIndex(0);
             setAnswers([-1, -1, -1, -1, -1]);
             panel.current?.scrollIntoView({ block: "start" });
@@ -149,15 +152,15 @@ function Practice({ state, job, studentId, budget, skill, missing, study }: Prop
         </> : data && <>
             <div className="rounded-xl bg-slate-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-slate-950">{progress.label}</strong>
+                    <strong className="text-slate-950">{progress.label === "Mastered in practice" ? "Challenge unlocked" : progress.label}</strong>
                     <span className="text-xs">{data.total} {data.total === 1 ? "attempt" : "attempts"}</span>
                 </div>
                 {progress.average !== null && <p className="mt-1 font-semibold text-indigo-800">
                     {progress.average}% · {data.total === 1 ? "First attempt" : "Average of last " + Math.min(data.total, 3) + " attempts"}
                 </p>}
                 <p className="mt-2 text-xs leading-5">{data.level === "Challenge" ? "Two scores of 80% or higher in a row. Try the Challenge level next."
-                    : (data.last?.score ?? 0) >= 80 ? "Score at least 80% once more to reach mastery in practice."
-                    : "Score at least 80% twice in a row to reach mastery in practice."}</p>
+                    : (data.last?.score ?? 0) >= 80 ? "Score at least 80% once more to unlock Challenge questions."
+                    : "Score at least 80% twice in a row to unlock Challenge questions."}</p>
                 {!!data.history.length && <details className="mt-2">
                     <summary className="cursor-pointer font-semibold text-indigo-700">Recent scores</summary>
                     <ol className="mt-2 space-y-2">{data.history.map(row => <li key={row.at} className="flex justify-between gap-2 text-xs">
@@ -165,29 +168,31 @@ function Practice({ state, job, studentId, budget, skill, missing, study }: Prop
                     </li>)}</ol>
                 </details>}
             </div>
+            <button type="button" className={link} onClick={back}>↑ Today’s preparation</button>
+            {!!data.topics?.length && <p>Next quiz revisits <strong>{data.topics.slice(0,2).map(t => t.topic).join(" and ")}</strong> with fresh questions.</p>}
             {data.last && <Feedback result={data.last} study={() => study(skill)} />}
             {canStart ? <button type="button" disabled={!!busy} className={button + " w-full"} onClick={run}>
                 {busy || (data.last ? "Retake quiz" : "Start quiz") + " · " + data.level}
-            </button> : <p>This skill is already listed in your profile. Choose a missing skill to practise.</p>}
+            </button> : <p>Select a published skill of up to 100 characters to practise.</p>}
         </>}
     </div>;
 }
 
 export function SkillAssessment(props: Props) {
     const { missing, matched, state } = props;
-    const [selected, setSelected] = useState(missing[0] ?? matched[0]);
+    const selected = props.selected || missing[0] || matched[0];
     const [started, setStarted] = useState(false);
-    return <details className="rounded-xl border border-indigo-200 bg-white p-4" onToggle={event => {
+    return <details data-practice-quizzes className="scroll-mt-40 rounded-xl border border-indigo-200 bg-white p-4" onToggle={event => {
         if (event.currentTarget.open) setStarted(true);
     }}>
         <summary className="cursor-pointer font-bold text-indigo-900">Skill quizzes and mastery</summary>
         <div className="mt-3 space-y-4">
-            <p className="text-xs leading-5 text-slate-600">Gemini uses your programme and selected skill to create five questions. Your scores are private to this drive and do not affect placement eligibility.</p>
+            <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, skill, practice focus and earlier quiz topics and questions to generate five fresh questions. Your scores are private to this drive and do not affect placement eligibility.</p>
             <label className="block font-semibold">Quiz skill
                 <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 font-normal"
-                    value={selected} onChange={e => setSelected(e.target.value)}>
+                    value={selected} onChange={e => props.select(e.target.value)}>
                     {missing.length > 0 && <optgroup label="Missing from profile">{missing.map(s => <option key={s}>{s}</option>)}</optgroup>}
-                    {matched.length > 0 && <optgroup label="Listed skills · history only">{matched.map(s => <option key={s}>{s}</option>)}</optgroup>}
+                    {matched.length > 0 && <optgroup label="Listed skills">{matched.map(s => <option key={s}>{s}</option>)}</optgroup>}
                 </select>
             </label>
             {started && <Practice key={selected + state.revision} {...props} skill={selected} />}

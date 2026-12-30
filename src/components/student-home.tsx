@@ -98,7 +98,7 @@ export function StudentHome({profile,jobs,applications,now,gaps,failure,offerCou
 }
 
 const assistants=[
-    {name:"Skill gaps",icon:BookOpen,help:"Build a preparation plan from the skills required for this drive."},
+    {name:"Skill gaps",icon:BookOpen,help:"Open today’s plan, review weak topics and practise with fresh quizzes."},
     {name:"Mock interview",icon:MessagesSquare,help:"Practise technical or HR questions for a role you applied to."},
     {name:"Résumé check",icon:FileSearch,help:"Compare your uploaded résumé with a job description."},
 ];

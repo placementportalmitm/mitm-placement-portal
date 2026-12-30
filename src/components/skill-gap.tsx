@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { StudyMaterials } from "./study-materials";
+import { DailyPreparation } from "./daily-preparation";
 import { SkillAssessment } from "./skill-assessment";
 import { supabase } from "@/lib/supabase";
 import { skillCoverage, skillKey } from "@/lib/skill-matching";
@@ -110,6 +111,23 @@ export function SkillGap({ job, studentId, close, initialSkill = "" }: Props) {
     const [error, setError] = useState("");
     const [reload, setReload] = useState(0);
     const [editing, setEditing] = useState(false);
+    const [quizSkill, setQuizSkill] = useState("");
+    const [dailyMinutesOverride, setDailyMinutes] = useState(0);
+    const [refresh, setRefresh] = useState(0);
+    const practiceBudget = dailyMinutesOverride ? { ...budget, minutes: dailyMinutesOverride } : budget;
+    function quiz(skill: string) {
+        setQuizSkill(skill);
+        const quizzes = dialog.current?.querySelector<HTMLDetailsElement>("details[data-practice-quizzes]");
+        if (!quizzes) return;
+        quizzes.open = true;
+        quizzes.scrollIntoView({ block: "start" });
+        quizzes.querySelector("select")?.focus({ preventScroll: true });
+    }
+    function back() {
+        const panel = dialog.current?.querySelector<HTMLElement>('section[aria-label="Daily preparation"]');
+        panel?.scrollIntoView({ block: "start" });
+        panel?.focus({ preventScroll: true });
+    }
     const materials = useRef<HTMLDetailsElement>(null);
     const [selected, setSelected] = useState(initialSkill);
     const opened = useRef(false);
@@ -159,7 +177,7 @@ export function SkillGap({ job, studentId, close, initialSkill = "" }: Props) {
 
     async function run(action: "generate" | "check" | "delete", step?: number, done?: boolean) {
         if (!state || busy || pending.current) return;
-        if (action === "delete" && !window.confirm("Delete your saved preparation plan and progress for this drive?")) return;
+        if (action === "delete" && !window.confirm("Delete the extended plan and its checklist? Your daily practice and quiz history will stay.")) return;
         const controller = new AbortController();
         pending.current = controller;
         setBusy(action === "generate" ? "Building your plan with Gemini…" : "Saving…");
@@ -211,19 +229,24 @@ export function SkillGap({ job, studentId, close, initialSkill = "" }: Props) {
             {!state && !error && <p role="status">Comparing your saved skills…</p>}
             {busy === "Saving…" && <p role="status" className="sr-only">Saving…</p>}
             {state && coverage && <>
-                {state.plan ? <details className="rounded-xl bg-indigo-50 p-4">
+                {!!coverage.total && !!coverage.profile.length && <DailyPreparation key={state.revision}
+                    job={job.id} state={state} matched={coverage.matched} missing={coverage.missing} refresh={refresh}
+                    study={study} quiz={quiz} onMinutes={setDailyMinutes}/>}
+                {state.plan || (coverage.total && coverage.profile.length) ? <details className="rounded-xl bg-indigo-50 p-4">
                     <summary className="cursor-pointer font-semibold text-indigo-900">
                         Skill comparison · {coverage.matched.length} of {coverage.total} listed
                     </summary>
                     <Comparison coverage={coverage} study={study} />
                 </details> : <Comparison coverage={coverage} study={study} />}
                 {!!coverage.total && !!coverage.profile.length && <SkillAssessment key={state.revision}
-                    state={state} job={job.id} studentId={studentId} budget={budget}
+                    state={state} job={job.id} studentId={studentId} budget={practiceBudget}
+                    selected={quizSkill} select={setQuizSkill} refresh={() => setRefresh(n => n + 1)} back={back}
                     missing={coverage.missing} matched={coverage.matched} study={study} />}
                 {!!coverage.total && !!coverage.profile.length && <details ref={materials}
                     className="scroll-mt-36 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
                     <summary className="cursor-pointer font-bold text-indigo-950">Videos, study material and AI notes</summary>
-                    <StudyMaterials state={state} job={job.id} studentId={studentId} budget={budget} busy={!!busy}
+                    <button type="button" className="mt-3 font-semibold text-indigo-700" onClick={back}>↑ Today’s preparation</button>
+                    <StudyMaterials state={state} job={job.id} studentId={studentId} budget={practiceBudget} busy={!!busy}
                         selected={[...coverage.missing, ...coverage.matched].find(s => skillKey(s) === skillKey(selected)) ?? coverage.missing[0] ?? coverage.matched[0]}
                         select={setSelected} />
                 </details>}
@@ -235,7 +258,7 @@ export function SkillGap({ job, studentId, close, initialSkill = "" }: Props) {
                     </div>
                 </>}
                 {(!state.plan || editing) && !!coverage.total && !!coverage.profile.length && <section className="space-y-3 border-t border-slate-200 pt-4">
-                    <h3 className="text-base font-bold text-slate-950">Personalized preparation plan</h3>
+                    <h3 className="text-base font-bold text-slate-950">Extended Gemini study plan</h3>
                     <div className="grid grid-cols-2 gap-3">
                         <label className="font-medium">Study period
                             <select className={input} disabled={!!busy} value={budget.days} onChange={e => setBudget({ ...budget, days: Number(e.target.value) })}>
@@ -248,7 +271,7 @@ export function SkillGap({ job, studentId, close, initialSkill = "" }: Props) {
                             </select>
                         </label>
                     </div>
-                    <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, listed skills, job requirements and study time to suggest exercises. Check its advice against the learning resources. Your saved plan is private to you.</p>
+                    <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, listed skills, job requirements, practice focus and study time to suggest exercises. Check its advice against the learning resources. Your saved plan is private to you.</p>
                     {coverage.missing.length > 6 && <p>Gemini will prioritize six skills for this plan.</p>}
                     {editing && <p className="font-medium text-amber-900">A new plan replaces your current plan and resets its checklist.</p>}
                     <button disabled={!!busy} className="w-full rounded-lg bg-indigo-600 p-3 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"

@@ -8,7 +8,8 @@ import fonts from "pdfmake/build/vfs_fonts.js";
 
 const root = "supabase/local-exports/phase6/";
 // Keep interview test credentials separate from existing classroom manifests.
-const dir = root + (process.argv.includes("--interview") ? "interview/" : "");
+const dir = root + (process.argv.includes("--preparation") ? "preparation/" :
+    process.argv.includes("--interview") ? "interview/" : "");
 const project = "anonuecqvezwckbrriap";
 const url = "https://" + project + ".supabase.co";
 const command = process.argv[2];

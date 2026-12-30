@@ -1,5 +1,6 @@
 "use client";
 
+import { studyBlocks } from "@/lib/daily-preparation";
 import { programmeResources } from "@/lib/programme-learning";
 import { useProgramme } from "./programme-provider";
 import { useEffect, useRef, useState } from "react";
@@ -56,7 +57,8 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
     const { reading, direct, search } = studyResources(key);
     const guide = useProgramme();
     const further = programmeResources(guide, key);
-    const current = saved.get(key);
+    const cacheKey = JSON.stringify([key, budget.minutes]);
+    const current = saved.get(cacheKey);
 
     function download() {
         if (!current) return;
@@ -85,7 +87,7 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
             });
             const data = await result.json();
             if (!result.ok || !data.notes) throw Error(data.error || "Please try again.");
-            if (!request.signal.aborted) setSaved(previous => new Map(previous).set(key, data.notes));
+            if (!request.signal.aborted) setSaved(previous => new Map(previous).set(cacheKey, data.notes));
         } catch (e) {
             if (!request.signal.aborted) setError({ key, message: e instanceof Error && e.name === "Error" ? e.message : "Unable to reach Gemini. The study links still work." });
         } finally {
@@ -122,7 +124,7 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
         {current && <Notes key={key} value={current} download={download} />}
         {error.key === key && error.message && <p role="alert" className="rounded-lg bg-white p-3 text-rose-800">{error.message}</p>}
         {!current && <>
-            <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, this role and your matching skills for an example, a {budget.minutes}-minute exercise and a self-check. Your plan stays unchanged.</p>
+            <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, this role, your matching skills and practice focus for an example, a {studyBlocks(budget.minutes).exercise}-minute exercise and a self-check. Your plan stays unchanged.</p>
             <button onClick={generate} disabled={pending || busy} aria-live="polite"
                 className="w-full rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
                 {pending ? "Preparing notes…" : "Generate notes for " + selected}
