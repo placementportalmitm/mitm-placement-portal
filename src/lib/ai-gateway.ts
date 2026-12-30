@@ -6,7 +6,7 @@ type Feature = "notes" | "plan" | "quiz" | "policy" | "rulebook" | "project" | "
     "matching" | "discovery" | "draft" | "interview_start" | "interview_review" | "interview_retry";
 type Method = "generateContent" | "embedContent" | "batchEmbedContents";
 type Call = { retry?: boolean; method: Method; body: string; validate?: (raw: unknown) => boolean };
-type Result = { status: number; text?: string; retry?: number; attempts?: number; reason?: string };
+type Result = { estimatedUsd?: number | null; status: number; text?: string; retry?: number; attempts?: number; reason?: string };
 type Entry = { expires: number; result: Result };
 type Flight = { controller: AbortController; promise: Promise<Result>; listeners: number };
 const generation = "gemini-3.1-flash-lite";
@@ -126,7 +126,8 @@ async function listen(flight: Flight, signal: AbortSignal) {
     }
 }
 
-export function createRuntime() {
+type Report = (db: SupabaseClient, event: Record<string, unknown>) => void;
+export function createRuntime(report?: Report) {
     const cache = new Map<string, Entry>();
     const flights = new Map<string, Flight>();
     const pauses = new Map<string, number>();
@@ -140,38 +141,59 @@ export function createRuntime() {
             const start = performance.now();
             const digest = hash(JSON.stringify([user, feature, model, method, revision, "en", body]));
             const group = hash(model);
-            const record = (outcome: string, began = start, fields: object = {}) => console.info("recruvia_ai", JSON.stringify({
-                feature, model, method, outcome,
-                ...(!["cache_hit", "success", "coalesced", "release_unavailable"].includes(outcome)
-                    ? { recovery: method === "embedContent" && !["matching", "discovery"].includes(feature)
-                        ? "keyword_search" : recovery[feature] } : {}),
-                durationMs: Math.round(performance.now() - began), ...fields,
-            }));
+            const record = (outcome: string, began = start, fields: object = {}) => {
+                const event = {
+                    feature, model, method, outcome,
+                    ...(!["cache_hit", "success", "coalesced", "release_unavailable"].includes(outcome)
+                        ? { recovery: method === "embedContent" && !["matching", "discovery"].includes(feature)
+                            ? "keyword_search" : recovery[feature] } : {}),
+                    durationMs: Math.round(performance.now() - began), ...fields,
+                };
+                console.info("recruvia_ai", JSON.stringify(event));
+                report?.(db, event);
+            };
             const cacheable = method === "embedContent" || (feature === "notes" && !!call.validate);
             const now = Date.now();
             for (const [id, entry] of cache) if (entry.expires <= now) cache.delete(id);
             for (const [id, until] of pauses) if (until <= now) pauses.delete(id);
-            const cached = cache.get(digest);
-            if (cached && cacheable) {
-                record("cache_hit");
-                return respond({ ...cached.result, attempts: 0 });
-            }
+            const cached = cacheable ? cache.get(digest) : undefined;
             const pending = flights.get(digest);
-            if (pending && !pending.controller.signal.aborted) {
-                const shared = await listen(pending, signal);
-                record("coalesced", start, { status: shared.status });
-                return respond(shared);
+            // Re-check switches on hits too. Never return a cached result if the check failed.
+            if (cached || (pending && !pending.controller.signal.aborted)) {
+                const permission = requestSlot(randomUUID(), true, signal).catch(() => null);
+                const [slot, shared] = await Promise.all([permission, cached ? cached.result : listen(pending!, signal)]);
+                signal.throwIfAborted();
+                if (slot !== 0) return respond(block(slot));
+                record(cached ? "cache_hit" : "coalesced", start, { status: shared.status, savedUsd: shared.estimatedUsd });
+                return respond(cached ? { ...shared, attempts: 0 } : shared);
             }
             const controller = new AbortController();
             const duration = method === "batchEmbedContents" ? 21000 : method === "embedContent" ? 14000 : 39000;
             const budget = AbortSignal.any([controller.signal, AbortSignal.timeout(duration)]);
 
-            async function admission(id: string, finish: boolean) {
-                const deadline = AbortSignal.timeout(finish ? 1500 : 3000);
-                const result = await db.rpc("ai_admission", { p_attempt: id, p_fingerprint: digest, p_finish: finish })
-                    .abortSignal(finish ? deadline : AbortSignal.any([deadline, budget]));
+            function block(slot: number | null): Result {
+                if (slot === null) {
+                    record("admission_unavailable");
+                    return { status: 503, reason: "admission" };
+                }
+                if (slot === -2) {
+                    record("paused");
+                    return { status: 503, reason: "paused" };
+                }
+                record(slot < 0 ? "duplicate" : "user_limit");
+                return { status: slot < 0 ? 409 : 429, retry: slot < 0 ? 3 : slot, reason: slot < 0 ? "duplicate" : "user" };
+            }
+            async function requestSlot(id: string, reuse: boolean, stop: AbortSignal) {
+                const result = await db.rpc("ai_request", {
+                    p_feature: feature, p_attempt: id, p_fingerprint: digest, p_reuse: reuse,
+                }).abortSignal(AbortSignal.any([AbortSignal.timeout(3000), stop]));
                 if (result.error || !Number.isInteger(result.data)) throw Error("Admission unavailable");
                 return result.data as number;
+            }
+            async function release(id: string) {
+                const result = await db.rpc("ai_admission", { p_attempt: id, p_fingerprint: digest, p_finish: true })
+                    .abortSignal(AbortSignal.timeout(1500));
+                if (result.error) throw Error("Release unavailable");
             }
             async function execute(): Promise<Result> {
                 for (let attempt = 1; attempt <= 2; attempt++) {
@@ -181,19 +203,12 @@ export function createRuntime() {
                         return { status: 429, reason: "provider", retry: Math.max(1, Math.ceil((paused - Date.now()) / 1000)) };
                     }
                     const id = randomUUID();
-                    const slot = await admission(id, false).catch(() => null);
-                    if (slot === null) {
-                        record("admission_unavailable");
-                        return { status: 503, reason: "admission" };
-                    }
-                    if (slot !== 0) {
-                        record(slot < 0 ? "duplicate" : "user_limit");
-                        return { status: slot < 0 ? 409 : 429, retry: slot < 0 ? 3 : slot, reason: slot < 0 ? "duplicate" : "user" };
-                    }
+                    const slot = await requestSlot(id, false, budget).catch(() => null);
+                    if (slot !== 0) return block(slot);
                     const began = performance.now();
                     let status = 0;
                     let outcome = "network";
-                    let usage: object = {};
+                    let usage: { estimatedUsd?: number | null; version?: string } = {};
                     try {
                         budget.throwIfAborted();
                         const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":" + method, {
@@ -227,14 +242,14 @@ export function createRuntime() {
                                 candidates: [{ finishReason: "STOP", content: { parts: raw.candidates[0].content.parts
                                     .filter((p: { thought?: boolean }) => !p.thought).map((p: { text: string }) => ({text:p.text})) } }],
                             } : method === "embedContent" ? { embedding: { values: raw.embedding.values } } : { embeddings: raw.embeddings.map((v: {values: number[]}) => ({values: v.values})) };
-                            return { status, text: JSON.stringify(payload), attempts: attempt };
+                            return { status, estimatedUsd: usage.estimatedUsd, text: JSON.stringify(payload), attempts: attempt };
                         }
                     } catch {
                         if (budget.aborted) outcome = budget.reason?.name === "TimeoutError" ? "timeout" : "cancelled";
                         return { status: outcome === "timeout" ? 504 : outcome === "malformed" ? 502 : 503, attempts: attempt };
                     } finally {
                         record(outcome, began, { attempt, status, ...usage });
-                        await admission(id, true).catch(() => record("release_unavailable"));
+                        await release(id).catch(() => record("release_unavailable"));
                     }
                     await sleep(350 + Math.random() * 350, undefined, { signal: budget }).catch(() => {});
                     if (budget.aborted) return { status: 504, attempts: attempt };
@@ -264,12 +279,12 @@ export function createRuntime() {
     };
 }
 
-export const aiGateway = createRuntime();
-export type AIClient = ReturnType<typeof aiGateway>;
+export type AIClient = ReturnType<ReturnType<typeof createRuntime>>;
 
 export function aiProblem(res: Response, fallback: string) {
     const wait = Number(res.headers.get("retry-after"));
-    const message = res.status === 409 ? "This request is already running. Check again shortly."
+    const message = res.headers.get("x-ai-reason") === "paused" ? "The placement office has paused this AI feature. Try again later."
+        : res.status === 409 ? "This request is already running. Check again shortly."
         : res.status === 429 || (res.status === 503 && wait > 0) ? (res.headers.get("x-ai-reason") === "user" ? "Your AI usage limit was reached." : "Gemini is busy.") +
             (wait ? " Try again in " + (wait < 60 ? wait + " seconds." : Math.ceil(wait / 60) + " minutes.") : " Try later.")
         : res.status === 504 ? "Gemini took too long. Please try again." : fallback;

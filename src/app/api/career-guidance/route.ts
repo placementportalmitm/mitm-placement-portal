@@ -1,4 +1,4 @@
-import { aiGateway, aiProblem } from "@/lib/ai-gateway";
+import { aiGateway, aiProblem } from "@/lib/ai-server";
 import { programmes } from "@/lib/programmes";
 import { programmeInstruction, studentContext } from "@/lib/programme-learning";
 import { withGuidance } from "@/lib/hybrid-guidance";

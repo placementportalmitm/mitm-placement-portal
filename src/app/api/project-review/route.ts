@@ -1,4 +1,4 @@
-import { aiGateway } from "@/lib/ai-gateway";
+import { aiGateway } from "@/lib/ai-server";
 import { createClient } from "@supabase/supabase-js";
 import { readCandidate, draftLimiter } from "@/lib/gemini-job-description";
 import {

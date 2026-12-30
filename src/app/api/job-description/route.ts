@@ -1,4 +1,4 @@
-import { aiGateway, aiProblem } from "@/lib/ai-gateway";
+import { aiGateway, aiProblem } from "@/lib/ai-server";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { readCandidate, draftLimiter, generationRequest } from "@/lib/gemini-job-description";

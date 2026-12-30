@@ -1,4 +1,4 @@
-import { aiGateway, aiProblem } from "@/lib/ai-gateway";
+import { aiGateway, aiProblem } from "@/lib/ai-server";
 import { embedMatchingText } from "@/lib/gemini-matching";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";

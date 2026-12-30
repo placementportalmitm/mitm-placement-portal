@@ -7,7 +7,7 @@ const features = new Set(["notes","plan","quiz","policy","rulebook","project","a
     "discovery","draft","interview_start","interview_review","interview_retry"]);
 const models = new Set(["gemini-3.1-flash-lite", "gemini-embedding-001"]);
 const methods = new Set(["generateContent","embedContent","batchEmbedContents"]);
-const outcomes = new Set(["cache_hit","coalesced","user_limit","duplicate","cooldown","admission_unavailable",
+const outcomes = new Set(["paused","cache_hit","coalesced","user_limit","duplicate","cooldown","admission_unavailable",
     "release_unavailable","success","timeout","cancelled","malformed","network","quota","provider_error"]);
 const number = n => Number.isFinite(n) && n >= 0;
 

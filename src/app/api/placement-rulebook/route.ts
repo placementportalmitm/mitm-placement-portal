@@ -1,4 +1,4 @@
-import { aiGateway } from "@/lib/ai-gateway";
+import { aiGateway } from "@/lib/ai-server";
 import { isPlacementRules, ruleProblem } from "@/lib/placement-rules";
 import { policyError, policySession, readPolicyBody, reply } from "@/lib/policy-server";
 

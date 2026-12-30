@@ -1,4 +1,4 @@
-import { aiGateway } from "@/lib/ai-gateway";
+import { aiGateway } from "@/lib/ai-server";
 import { readCandidate } from "@/lib/gemini-job-description";
 import { embedQuery } from "@/lib/hybrid-guidance";
 import { policyError, policySession, readPolicyBody, reply } from "@/lib/policy-server";

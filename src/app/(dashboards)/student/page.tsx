@@ -31,6 +31,7 @@ import { ResumeImport } from "@/components/resume-import";
 import { ProfessionalFields, ProfessionalSummary } from "@/components/professional-profile";
 import { professionalFromForm, type ProfessionalProfile } from "@/lib/professional-profile";
 import { ResumeGenerator } from "@/components/resume-generator";
+import { AiUsefulness } from "@/components/ai-usefulness";
 import { CareerGuidance } from "@/components/career-guidance";
 import { AskRecruvia } from "@/components/ask-recruvia";
 import { discardUnusedUploads, documentFields, uploadStudentDocument, type DocumentField, type StudentDocuments } from "@/lib/student-documents";
@@ -528,6 +529,7 @@ export default function StudentDashboard() {
                         </section>
                     )}
                 </>}
+                {section==="overview" && <AiUsefulness key={profile.id}/>}
                 {section==="profile" && <>
                     <div className="rv-page-title"><div><h2>My profile</h2><p>{profile.full_name} · {profile.usn}</p></div>
                     <button type="button" className="rv-primary" onClick={edit}><PencilLine size={16}/> Edit Profile</button></div>

@@ -18,9 +18,9 @@ function setup(t, transport = response, admission = () => 0) {
     t.mock.method(console, "info", (name, text) => { assert.equal(name, "recruvia_ai"); logs.push(JSON.parse(text)); });
     const provider = t.mock.method(globalThis, "fetch", async (...args) => transport(...args));
     const db = { rpc(name, args) {
-        assert.equal(name, "ai_admission");
+        assert.equal(name, args.p_finish ? "ai_admission" : "ai_request");
         assert.match(args.p_fingerprint, /^[a-f0-9]{64}$/);
-        attempts.push(args);
+        if (!args.p_reuse) attempts.push(args);
         return { abortSignal: async () => ({ data: admission(args), error: null }) };
     }};
     const client = (feature = "notes", user = "private-student", revision = "1", key = "private-key") =>
@@ -206,4 +206,23 @@ test("a provider network failure releases the slot without issuing a second bill
     assert.equal(provider.mock.callCount(), 1);
     assert.equal(logs[0].recovery, "local_score");
     assert.doesNotMatch(JSON.stringify(logs), /private/);
+});
+
+test("pausing a feature blocks even warm results and misses until an authorized resume", async t => {
+    let paused = false;
+    const {client,provider,logs}=setup(t,response,args=>paused && args.p_feature==="notes" ? -2 : 0);
+    const ai=client();
+    assert.ok((await ai.generate(prompt,signal,validate)).ok);
+    paused=true;
+    for(const body of [prompt,{other:true}]){
+        const res=await ai.generate(body,signal,validate);
+        assert.equal(res.status,503);
+        assert.match((await aiProblem(res,"Unavailable").json()).error,/paused/);
+    }
+    assert.equal(provider.mock.callCount(),1);
+    paused=false;
+    assert.ok((await ai.generate(prompt,signal,validate)).ok);
+    assert.equal(logs.at(-1).outcome,"cache_hit");
+    assert.equal(logs.at(-1).savedUsd,logs[0].estimatedUsd);
+    assert.equal(provider.mock.callCount(),1);
 });

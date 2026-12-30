@@ -8,7 +8,8 @@ import fonts from "pdfmake/build/vfs_fonts.js";
 
 const root = "supabase/local-exports/phase6/";
 // Keep interview test credentials separate from existing classroom manifests.
-const dir = root + (process.argv.includes("--reliability") ? "reliability/" :
+const operations = process.argv.includes("--operations");
+const dir = root + (operations ? "operations/" : process.argv.includes("--reliability") ? "reliability/" :
     process.argv.includes("--preparation") ? "preparation/" :
     process.argv.includes("--interview") ? "interview/" : "");
 const project = "anonuecqvezwckbrriap";
@@ -27,6 +28,7 @@ if (command === "init") {
     if (existsSync(dir + "accounts.json")) throw Error("A demo is already prepared. Keep its account file for cleanup.");
     const accounts = Object.fromEntries(names.map(name => [name, { id: randomUUID(), email: email(name),
         password: randomBytes(20).toString("hex") }]));
+    if (operations) save("writer.key", randomBytes(32).toString("hex"));
     save("accounts.json", JSON.stringify(accounts, null, 2));
     save("drives.json", JSON.stringify([randomUUID(), randomUUID()]));
 }
@@ -83,6 +85,7 @@ if (["start","build","preview"].includes(command)) {
     const args = command === "build" ? ["build"] : [command === "preview" ? "start" : "dev", "--hostname", "127.0.0.1", "--port", "3217"];
     const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", ...args],
         { stdio: "inherit", env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: key,
+            AI_OPERATIONS_KEY: operations ? read("writer.key") : "",
             PROJECT_REVIEW_SIGNING_KEY: randomBytes(48).toString("hex") } });
     server.on("exit", code => process.exit(code ?? 1));
 } else {

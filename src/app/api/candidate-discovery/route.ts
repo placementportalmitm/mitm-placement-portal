@@ -1,4 +1,4 @@
-import { aiGateway } from "@/lib/ai-gateway";
+import { aiGateway } from "@/lib/ai-server";
 import { createClient } from "@supabase/supabase-js";
 import { discoveryRequest, queryHint } from "@/lib/candidate-discovery";
 import { embedMatchingText } from "@/lib/gemini-matching";
