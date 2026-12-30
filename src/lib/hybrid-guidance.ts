@@ -1,3 +1,4 @@
+import type { AIClient } from "./ai-gateway";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const purpose = {
@@ -28,15 +29,11 @@ export function queryText(terms: string[]) {
     return [...distinct.values()].join(" ").slice(0, 1200);
 }
 
-export async function embedQuery(query: string, key: string, signal: AbortSignal) {
+export async function embedQuery(query: string, ai: Pick<AIClient, "embed">, signal: AbortSignal) {
     const model = "models/gemini-embedding-001";
-    const result = await fetch("https://generativelanguage.googleapis.com/v1beta/" + model + ":embedContent", {
-        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]),
-        body: JSON.stringify({
-            model, taskType: "RETRIEVAL_QUERY", outputDimensionality: 768, content: { parts: [{ text: query }] },
-        }),
-    });
+    const result = await ai.embed({
+        model, taskType: "RETRIEVAL_QUERY", outputDimensionality: 768, content: { parts: [{ text: query }] },
+    }, AbortSignal.any([signal, AbortSignal.timeout(3500)]));
     if (!result.ok) return null;
     const values = (await result.json())?.embedding?.values;
     return Array.isArray(values) && values.length === 768 && values.every(Number.isFinite) && values.some(Boolean)
@@ -45,7 +42,7 @@ export async function embedQuery(query: string, key: string, signal: AbortSignal
 
 // Run only after each feature's own authorization and quota checks. Never send
 // résumés, interview responses, private feedback or identifiers to the index.
-export async function withGuidance<T extends Prompt>(prompt: T, db: SupabaseClient, key: string, search: Search, signal: AbortSignal) {
+export async function withGuidance<T extends Prompt>(prompt: T, db: SupabaseClient, ai: Pick<AIClient, "embed">, search: Search, signal: AbortSignal) {
     // Retain trusted programme examples during a search or embedding outage.
     if (search.coaching) prompt = {
         ...prompt, systemInstruction: { parts: [...prompt.systemInstruction.parts, { text: search.coaching }] },
@@ -53,7 +50,7 @@ export async function withGuidance<T extends Prompt>(prompt: T, db: SupabaseClie
     const query = queryText(search.terms);
     if (!query || signal.aborted) return prompt;
     try {
-        const vector = await embedQuery(query, key, signal).catch(() => null);
+        const vector = await embedQuery(query, ai, signal).catch(() => null);
         if (signal.aborted) return prompt;
         const { data, error } = await db.rpc("search_guidance", {
             p_query: query, p_track: search.track, p_embedding: vector,

@@ -12,7 +12,7 @@ export async function policySession(request: Request) {
         auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data, error } = await db.auth.getUser(token);
-    return !error && data.user ? db : null;
+    return !error && data.user ? { db, user: data.user.id } : null;
 }
 
 export async function readPolicyBody(request: Request, limit: number): Promise<unknown> {

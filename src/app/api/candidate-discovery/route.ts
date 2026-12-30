@@ -1,3 +1,4 @@
+import { aiGateway } from "@/lib/ai-gateway";
 import { createClient } from "@supabase/supabase-js";
 import { discoveryRequest, queryHint } from "@/lib/candidate-discovery";
 import { embedMatchingText } from "@/lib/gemini-matching";
@@ -27,7 +28,10 @@ export async function POST(request: Request) {
         const { data: drive, error: accessError } = await db.from("jobs").select("id")
             .eq("id", input.job).eq("recruiter_id", user.id).is("cancelled_at", null).maybeSingle();
         if (accessError || !drive) return denied();
-        const vector = await embedMatchingText(input.query, request.signal).catch(() => null);
+        const key = process.env.GEMINI_API_KEY?.trim();
+        const result = key ? await embedMatchingText(input.query, request.signal,
+            aiGateway(db, user.id, key, "discovery", input.job)).catch(() => null) : null;
+        const vector = Array.isArray(result) ? result : null;
         request.signal.throwIfAborted();
         const { data, error } = await db.rpc("discover_applicants", {
             p_job: input.job, p_query: input.query, p_embedding: vector,

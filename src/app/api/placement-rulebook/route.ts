@@ -1,20 +1,16 @@
+import { aiGateway } from "@/lib/ai-gateway";
 import { isPlacementRules, ruleProblem } from "@/lib/placement-rules";
 import { policyError, policySession, readPolicyBody, reply } from "@/lib/policy-server";
 
 export const maxDuration = 45;
 
-async function documentVectors(rules: string[], signal: AbortSignal) {
-    const key = process.env.GEMINI_API_KEY?.trim();
-    if (!key) return null;
+async function documentVectors(rules: string[], signal: AbortSignal, ai: ReturnType<typeof aiGateway>) {
     const model = "models/gemini-embedding-001";
     const requests = rules.map(text => ({
         model, taskType: "RETRIEVAL_DOCUMENT", outputDimensionality: 768,
         content: { parts: [{ text }] },
     }));
-    const result = await fetch("https://generativelanguage.googleapis.com/v1beta/" + model + ":batchEmbedContents", {
-        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({ requests }), signal: AbortSignal.any([signal, AbortSignal.timeout(22000)]),
-    });
+    const result = await ai.batch({ requests }, AbortSignal.any([signal, AbortSignal.timeout(22000)]));
     if (!result.ok) return null;
     const { embeddings } = await result.json();
     if (!Array.isArray(embeddings) || embeddings.length !== rules.length || !embeddings.every(row =>
@@ -24,8 +20,8 @@ async function documentVectors(rules: string[], signal: AbortSignal) {
 
 export async function POST(request: Request) {
     try {
-        const db = await policySession(request);
-        if (!db) return reply({ error: "Sign in to manage placement rules." }, 401);
+        const { db, user } = await policySession(request) ?? {};
+        if (!db || !user) return reply({ error: "Sign in to manage placement rules." }, 401);
         const input = await readPolicyBody(request, 65536);
         if (!isPlacementRules(input) || !("action" in input) || (input.action !== "index" && input.action !== "publish")
             || Object.keys(input).length !== 3 || ruleProblem(input.rules)) return policyError("22023");
@@ -36,7 +32,8 @@ export async function POST(request: Request) {
         const rules = input.rules.map(rule => rule.trim());
         const same = JSON.stringify(rules) === JSON.stringify(current.data.rules);
         if (input.action === "index" ? !same || current.data.indexed === rules.length : same) return policyError("22023");
-        const vectors = await documentVectors(rules, request.signal).catch(() => null);
+        const key = process.env.GEMINI_API_KEY?.trim();
+        const vectors = key ? await documentVectors(rules, request.signal, aiGateway(db, user, key, "rulebook")).catch(() => null) : null;
         if (input.action === "index" && !vectors) return reply({ error: "Semantic indexing unavailable. Please retry later." }, 503);
         request.signal.throwIfAborted();
         const saved = await db.rpc("tpo_rulebook", {

@@ -122,7 +122,12 @@ export function StudyMaterials({ state, job, studentId, budget, selected, select
             </div>
         </div>
         {current && <Notes key={key} value={current} download={download} />}
-        {error.key === key && error.message && <p role="alert" className="rounded-lg bg-white p-3 text-rose-800">{error.message}</p>}
+        {error.key === key && error.message && <div className="space-y-2 rounded-lg bg-white p-3">
+            <p role="alert" className="text-rose-800">{error.message}</p>
+            <h4 className="font-bold text-slate-950">Try a five-minute exercise instead</h4>
+            <p>Use a resource above to find an example of {selected}. Close it and describe how you would use
+                {" "}{selected} in the {state.title} role. Compare your steps against the example and correct one gap.</p>
+        </div>}
         {!current && <>
             <p className="text-xs leading-5 text-slate-600">Gemini uses your programme, this role, your matching skills and practice focus for an example, a {studyBlocks(budget.minutes).exercise}-minute exercise and a self-check. Your plan stays unchanged.</p>
             <button onClick={generate} disabled={pending || busy} aria-live="polite"

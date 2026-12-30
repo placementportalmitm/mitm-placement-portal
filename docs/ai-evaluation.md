@@ -47,7 +47,7 @@ Gemini supplies four marks, reasons and follow-up questions. The server checks t
 
 The next round targets the lowest proportional criterion across up to three recent rounds for this application and track. The default level is Standard. A latest score below 50% selects Guided. Two consecutive scores at or above 80% select Challenge. Progress compares only first answers at the same level. Earlier reviews remain readable and separate. These cutoffs are coaching choices to validate with faculty.
 
-The app sends answer text to Gemini for review. It removes common contact patterns, which cannot guarantee anonymity. Keep sensitive details out of answers. The student's journal stores questions and feedback, including one optional revision review, without fields for raw answers. Feedback can describe what the student said. Students can delete a round. The journal keeps up to 30 rounds per application and track. Usage logs contain action, model, elapsed time, outcome, generation request count and final response token count when supplied. They exclude student identifiers, content and scores. Counts do not include separate embedding calls or tokens from failed upstream attempts.
+The app sends answer text to Gemini for review. It removes common contact patterns, which cannot guarantee anonymity. Keep sensitive details out of answers. The student's journal stores questions and feedback, including one optional revision review, without fields for raw answers. Feedback can describe what the student said. Students can delete a round. The journal keeps up to 30 rounds per application and track. The shared usage report below covers both generation and embedding attempts without recording answers or scores.
 
 ### Synthetic calibration and staging checks
 
@@ -93,3 +93,40 @@ The quiz prompt includes up to 20 recent question stems and the next two unresol
 - Use the staging demo workflow with `--preparation` on every command and its separate ignored manifest. Run `node scripts/staging-preparation.mjs` with the local preview on port 3217. The browser uses a synthetic interview review and live Gemini calls. It checks the study goal, saved progress, lesson selection, quiz results, fresh questions and mobile layout. Unlink only this cohort's files, then use its guarded cleanup SQL.
 
 In the staging exercise, six SQL quizzes across two IST dates yielded 30 distinct question stems. A follow-up set included both selected missed topics. The browser also verified a 60-minute goal, saved task checkboxes, generated notes and returning from a saved interview to its daily plan on a small screen. These checks cover navigation, scheduling and question selection. They do not establish that every generated answer key is accurate.
+
+## Phase 6.4.6 · Gemini reliability and cost
+
+All ten portal API routes use the same controls for generation, matching, retrieval and rule indexing. Offline benchmarks use their own synthetic requests. Local OCR, PDF parsing, keyword search, eligibility decisions and deterministic ATS scoring need no Gemini call.
+
+### What consumes the allowance
+
+After authentication and feature-specific access checks, each new provider attempt requires a Supabase slot. An account can start 12 attempts in a rolling minute and 120 in a rolling 24 hours, with four active at once. A single action can use an embedding and generation. Each retry counts. Existing feature limits still apply. Cache hits and requests sharing a pending result consume no new provider allowance. These are initial operating limits, not a college-wide budget.
+
+A database lock serializes admissions for one account across servers. A matching request in progress on another instance receives a retryable conflict. A crashed worker stops holding a slot after 60 seconds. Completing an attempt clears its fingerprint. The private table holds only the account reference, random attempt ID, start time and temporary keyed digest. New admissions prune old rows in bounded batches. If admission is unavailable, Gemini calls stop and local alternatives remain available.
+
+### Reuse and failure handling
+
+- Identical concurrent requests on one worker share a provider operation. Each listener can leave independently. The last cancellation stops pending work.
+- Only validated study notes and individual embedding vectors qualify for reuse. The key includes the signed-in account, feature, model, method, revision, language and complete input including any programme guidance. The cache holds at most 128 small results per worker for reuse within ten minutes. It is cleared on restart. Cold workers can miss previously completed results.
+- Chat answers, student responses, quiz questions, feedback, reports and HR drafts stay out of the shared result cache. The portal still saves the records that students explicitly use for progress. Routes recheck access and version constraints before saving changes.
+- One delayed retry is available for HTTP 502, 503 or 504 without a provider wait instruction. Quiz repair shares the retry budget. Timeouts, dropped connections and quota errors do not trigger automatic replay. A provider quota response pauses that key and model on the worker for the supplied delay or 60 seconds by default. Retry delays are bounded at one day.
+- Search and Ask Recruvia retain keyword retrieval and published sources. ATS scoring and project evidence remain available independently of Gemini feedback. Students can use saved plans, study resources and self-practice without fabricated scores. HR can edit a job manually. Failed matching stays unavailable.
+
+### Reading usage
+
+Export plain server logs or JSON lines containing a `message` field. Use `node scripts/ai-usage.mjs path/to/logs.jsonl` or pipe the same format through standard input. Keep raw logs outside Git. The report groups `recruvia_ai` events by feature, model and operation. It counts provider attempts, retries, errors, reuses, waits and blocked requests. Median and 95th percentile durations measure upstream attempts, excluding login, admission and page rendering. Provider success describes a valid transport response. A feature can still reject the content after applying its rubric or checking record versions.
+
+These events contain no account identifiers, free text, prompts, outputs, keys or file names. Recovery labels describe the available path. They do not prove the student used it. Log retention and sampling affect totals.
+
+The report separates [provider usage](https://ai.google.dev/api/generate-content) from estimated inputs. Reference [Gemini standard paid prices](https://ai.google.dev/gemini-api/docs/pricing) per million text tokens are USD 0.25 input, 0.025 cached input and 1.50 output including thinking for Gemini 3.1 Flash-Lite, and 0.15 input for Gemini Embedding 001. When embedding counts are absent, the estimate uses one token per four text characters, rounded up. Missing generation counts stay unknown. Unpriced attempts are shown separately. Costs exclude unknowns, free tiers, discounts and tax. Check billing before budgeting and update `usageEstimate` and its tests when rates change.
+
+### Staging evidence and reproduction
+
+1. Apply the admission migration before deploying the application. Run `supabase/tests/ai_admission.sql` only in staging. It rolls back synthetic users and tests authentication, account isolation, duplicate suppression, concurrency and both rolling windows.
+2. In an empty staging cohort, run `node scripts/staging-demo.mjs init --reliability` once. Run its ignored `reliability/1-accounts.sql` on staging only. No drives or documents are needed. Use the existing staging publishable key and local Gemini configuration.
+3. Run `node scripts/staging-demo.mjs build --reliability` and `node scripts/staging-demo.mjs preview --reliability`. Capture the preview output to an ignored local log. Run `node scripts/staging-ai-reliability.mjs` in another terminal. This uses real provider quota for synthetic data. Allow a full minute between runs and restart the preview for a cold cache.
+4. Stop the preview. Summarize its logs, then run the matching guarded `reliability/3-cleanup.sql` in staging. Confirm the original account and storage counts and no open test leases.
+
+One cold run returned 15 valid matching responses for five students in 2.153 seconds. Five provider attempts served the burst. Ten requests shared pending work and five subsequent repeats came from cache. The five provider attempts had a median of 795 ms and a 95th percentile of 973 ms. A sixth cached read worked after one account hit its limit. That account saw two published sources in Ask Recruvia while a second received a verified selection from one source. Gemini reported 333 input and six output tokens for the latter generation. The allowance tests used direct database reservations without spending provider quota. Cleanup restored the staging baseline. This small concurrency check does not establish peak campus capacity.
+
+Run `node --test tests/ai-gateway.test.mjs` for deterministic fault injection, including quota pauses, timeout cancellation, malformed responses, bad vectors, large rulebooks and admission failure. The tests use synthetic responses and no provider quota.

@@ -1,11 +1,10 @@
+import { aiGateway, aiProblem } from "@/lib/ai-gateway";
 import { withGuidance } from "@/lib/hybrid-guidance";
-import { setTimeout as wait } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { readCandidate, draftLimiter, generationRequest } from "@/lib/gemini-job-description";
 import { jobBrief, jobDraft } from "@/lib/job-description";
 import { hasRecruiterApproval } from "@/lib/recruiter-approval";
 
-const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
 const allowDraft = draftLimiter();
 const unavailable = "Gemini is unavailable. Try again later or write the description manually.";
 
@@ -64,25 +63,13 @@ export async function POST(request: Request) {
         if (!key) return reply({ error: unavailable }, 503);
         if (!allowDraft(user.id, Date.now())) return reply({ error: "Please wait a minute before generating another draft." }, 429);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(27000)]);
-        const prompt = await withGuidance(generationRequest(brief), db, key, {
+        const ai = aiGateway(db, user.id, key, "draft");
+        const prompt = await withGuidance(generationRequest(brief), db, ai, {
             task: "draft", track: "technical", terms: [brief.title, brief.requirements],
         }, signal);
-        const send = () => fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(prompt),
-            signal,
-            cache: "no-store",
-        });
-        let result = await send();
-        if ([502, 503, 504].includes(result.status) && !result.headers.has("retry-after")) {
-            await result.body?.cancel();
-            await wait(1200, undefined, { signal });
-            result = await send();
-        }
-        if (result.status === 429) return reply({ error: "The Gemini request limit was reached. Try later or write the description manually." }, 429);
-        if (!result.ok) return reply({ error: unavailable }, 503);
-        const draft = jobDraft(await readCandidate(result));
+        const response = await ai.generate(prompt, signal);
+        if (!response.ok) return aiProblem(response, unavailable);
+        const draft = jobDraft(await readCandidate(response));
         if (!draft) return reply({ error: "Gemini returned an incomplete draft. Check the brief and try again." }, 502);
         return reply({ draft });
     } catch {

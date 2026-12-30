@@ -1,3 +1,4 @@
+import { aiGateway } from "@/lib/ai-gateway";
 import { createClient } from "@supabase/supabase-js";
 import { readCandidate, draftLimiter } from "@/lib/gemini-job-description";
 import {
@@ -14,15 +15,12 @@ function reply(body: unknown, status = 200) {
     return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-async function coaching(evidence: Evidence[], signal: AbortSignal) {
+async function coaching(evidence: Evidence[], signal: AbortSignal, db: import('@supabase/supabase-js').SupabaseClient, user: string) {
     const key = process.env.GEMINI_API_KEY?.trim();
     if (!key) return null;
     try {
-        const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", {
-            method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(24000)]),
-            body: JSON.stringify(projectPrompt(evidence)),
-        });
+        const response = await aiGateway(db, user, key, "project").generate(projectPrompt(evidence),
+            AbortSignal.any([signal, AbortSignal.timeout(24000)]));
         return response.ok ? discussion(await readCandidate(response), evidence.length) : null;
     } catch {
         return null;
@@ -81,7 +79,7 @@ export async function POST(request: Request) {
                 throw new ProjectError("GitHub could not load this revision. Check the project link or retry.", 503);
             });
             const report: ProjectReport = { ...snapshot, generated: new Date().toISOString(),
-                discussion: await coaching(snapshot.evidence, request.signal) };
+                discussion: await coaching(snapshot.evidence, request.signal, db, user.id) };
             const payload = JSON.stringify(report);
             return reply({ report, signed: signingKey ? { payload, signature: signReport(signingKey, user.id, payload) } : null });
         }

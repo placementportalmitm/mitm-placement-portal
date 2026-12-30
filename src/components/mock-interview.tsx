@@ -194,6 +194,14 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
                 {session && !result && "Your answers are still here."}
                 {!history && <button className="font-bold underline" onClick={() => { setError(""); setRetry(retry + 1); }}>Retry</button>}
             </p>}
+            {error && history && !result && !session && <section className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+                <h3 className="font-bold text-slate-950">Practise on your own · 3 minutes</h3>
+                <p>{track === "technical"
+                    ? "Choose one requirement for " + title + ". Explain a task that uses it, one constraint and how you would check your result."
+                    : "Describe a time your team disagreed. What did you do, what changed and how would that help you in " + title + "?"}</p>
+                <p>Speak for 90 seconds. Check for a specific example, your own decision and a measurable result. Repeat once with the missing detail.</p>
+                <p className="text-xs text-slate-600">Self-practice is ungraded and won’t change your progress.</p>
+            </section>}
             {result ? <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <button className={secondary} disabled={!!busy} onClick={() => leave(false)}>Back to progress</button>

@@ -3,6 +3,13 @@ import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { profiles, queries } from "./cases.mjs";
 import { embedMatchingText } from "../../src/lib/gemini-matching.ts";
 
+// Standalone benchmark uses synthetic inputs only, outside portal account limits.
+const benchmark = {
+    embed: (body, signal) => fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent", {
+        method: "POST", headers: { "Content-Type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
+        body: JSON.stringify(body), signal,
+    }),
+};
 const dir = "supabase/local-exports/phase6/";
 mkdirSync(dir,{recursive:true});
 const cache = dir+"eval-vectors.json";
@@ -12,7 +19,8 @@ if (!process.argv.includes("--reuse")) {
     const missing = texts.filter(text=>!Object.hasOwn(vectors,text));
     for (let i=0;i<missing.length;i+=3) {
         await Promise.all(missing.slice(i,i+3).map(async text=>{
-            const values = await embedMatchingText(text,new AbortController().signal);
+            const values = await embedMatchingText(text,new AbortController().signal,benchmark);
+            if (!Array.isArray(values)) throw Error('Embedding failed');
             vectors[text] = values.map(v=>Number(v.toPrecision(7)));
         }));
         writeFileSync(cache,JSON.stringify(vectors));

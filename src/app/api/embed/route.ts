@@ -1,3 +1,4 @@
+import { aiGateway, aiProblem } from "@/lib/ai-gateway";
 import { embedMatchingText } from "@/lib/gemini-matching";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
@@ -31,7 +32,10 @@ export async function POST(req: Request) {
         if (typeof text !== "string" || !text.trim() || text.length > 32000) {
             return NextResponse.json({ error: "Invalid matching text" }, { status: 400 });
         }
-        const values = await embedMatchingText(text, req.signal);
+        const key = process.env.GEMINI_API_KEY?.trim();
+        if (!key) return NextResponse.json({ error: "Match unavailable" }, { status: 503 });
+        const values = await embedMatchingText(text, req.signal, aiGateway(client, data.user.id, key, "matching"));
+        if (values instanceof Response) return aiProblem(values, "Match unavailable");
         return NextResponse.json({ embedding: values }, { headers: { "Cache-Control": "private, no-store" } });
     } catch {
         return NextResponse.json({ error: "Match unavailable" }, { status: 503 });

@@ -7,6 +7,7 @@ import { resumePrompt } from "../src/lib/gemini-resume.ts";
 import { generationRequest } from "../src/lib/gemini-job-description.ts";
 import { careerPrompt } from "../src/lib/gemini-career.ts";
 
+const transport = { embed: (body, signal) => fetch("https://example.invalid", {body: JSON.stringify(body), method: "POST", signal}) };
 const search = { terms: ["SQL", "Power BI"], track: "technical" };
 const signal = new AbortController().signal;
 const job = { title: "Analyst", description: "Analyse the monthly totals.", skills: ["SQL"] };
@@ -37,7 +38,7 @@ test("all five generation prompts retain original data and constraints alongside
     ];
     for (const prompt of prompts) {
         const original = structuredClone(prompt);
-        const enriched = await withGuidance(prompt, stub([sample], calls), "fake-key", search, signal);
+        const enriched = await withGuidance(prompt, stub([sample], calls), transport, search, signal);
         assert.deepEqual(enriched.generationConfig, original.generationConfig);
         assert.deepEqual(enriched.contents[0].parts[0], original.contents[0].parts[0]);
         assert.deepEqual(JSON.parse(enriched.contents[0].parts[1].text),
@@ -61,11 +62,11 @@ test("embedding failure uses FTS and an unavailable or empty index leaves the or
     const calls = [];
     t.mock.method(globalThis, "fetch", async () => { throw Error("Offline"); });
     const hr = { terms: ["teamwork"], track: "hr" };
-    const enriched = await withGuidance(role, stub([sample], calls), "fake", hr, signal);
+    const enriched = await withGuidance(role, stub([sample], calls), transport, hr, signal);
     assert.equal(enriched.contents[0].parts.length, 2);
     assert.deepEqual(calls[0].args, { p_query: "teamwork", p_track: "hr", p_embedding: null });
-    assert.equal(await withGuidance(role, stub([], calls), "fake", hr, signal), role);
-    assert.equal(await withGuidance(role, { rpc() { throw Error("Offline"); } }, "fake", hr, signal), role);
-    assert.equal(await withGuidance(role, stub([sample], calls), "fake", hr, AbortSignal.abort()), role);
+    assert.equal(await withGuidance(role, stub([], calls), transport, hr, signal), role);
+    assert.equal(await withGuidance(role, { rpc() { throw Error("Offline"); } }, transport, hr, signal), role);
+    assert.equal(await withGuidance(role, stub([sample], calls), transport, hr, AbortSignal.abort()), role);
     assert.equal(calls.length, 2);
 });

@@ -1,6 +1,6 @@
+import { aiGateway } from "@/lib/ai-gateway";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
-import { setTimeout as wait } from "node:timers/promises";
 import { readCandidate, draftLimiter } from "@/lib/gemini-job-description";
 import { resumePrompt, readResumeAdvice, roleOverlap } from "@/lib/gemini-resume";
 import { ownResume, resumeText } from "@/lib/resume-pdf";
@@ -8,7 +8,6 @@ import { jobText, resumeBody, resumeChecks, resumeRequest, scoreResume } from "@
 import { descriptionKeywords, matchResumeTerms, parseSkills, scoringKeywords } from "@/lib/skill-matching";
 
 export const maxDuration = 60;
-const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
 const allowReview = draftLimiter();
 const unavailable = "Résumé analysis is unavailable. Please try again in a moment.";
 const limit = "Analysis request limit reached. Wait a minute before trying again.";
@@ -91,19 +90,11 @@ export async function POST(request: Request) {
             { score: null, required: skills, keywords, checks, suggestions: [], breakdown: [] };
         if (!key) return reply({ report });
         try {
-            const prompt = await withGuidance(resumePrompt(job, skills, checks, roleOverlap(job.description, body)), db, key, {
+            const ai = aiGateway(db, user.id, key, "ats");
+            const prompt = await withGuidance(resumePrompt(job, skills, checks, roleOverlap(job.description, body)), db, ai, {
                 task: "resume", track: "technical", terms: [job.title, ...required, job.description.slice(0, 400)],
             }, signal);
-            const send = () => fetch(endpoint, {
-                method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-                body: JSON.stringify(prompt), cache: "no-store", signal,
-            });
-            let response = await send();
-            if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
-                await response.body?.cancel();
-                await wait(1200, undefined, { signal });
-                response = await send();
-            }
+            const response = await ai.generate(prompt, signal);
             if (!response.ok) return reply({ report });
             const advice = readResumeAdvice(await readCandidate(response));
             if (!advice) return reply({ report });

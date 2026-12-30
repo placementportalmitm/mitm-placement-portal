@@ -1,15 +1,14 @@
+import { aiGateway, aiProblem } from "@/lib/ai-gateway";
 import { programmes } from "@/lib/programmes";
 import { programmeInstruction, studentContext } from "@/lib/programme-learning";
 import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
-import { setTimeout as wait } from "node:timers/promises";
 import { readCandidate } from "@/lib/gemini-job-description";
 import { careerRequest, careerSkills, type CareerState } from "@/lib/career-guidance";
 import { careerPrompt, readCareerGuide } from "@/lib/gemini-career";
 import { parseSkills } from "@/lib/skill-matching";
 
 export const maxDuration = 60;
-const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
 const unavailable = "Career guidance is unavailable right now. Please try again.";
 const limit = "Request limit reached. Wait a minute before trying again.";
 
@@ -71,21 +70,12 @@ export async function POST(request: Request) {
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(42000)]);
-        const prompt = await withGuidance(careerPrompt(skills, input), db, key, {
+        const ai = aiGateway(db, user.id, key, "career");
+        const prompt = await withGuidance(careerPrompt(skills, input), db, ai, {
             coaching: programmeInstruction(context, "career"), task: "career", track: "technical", terms: [...input.interests, ...skills],
         }, signal);
-        const send = () => fetch(endpoint, {
-            method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify(prompt), cache: "no-store", signal,
-        });
-        let response = await send();
-        if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
-            await response.body?.cancel();
-            await wait(1200, undefined, { signal });
-            response = await send();
-        }
-        if (response.status === 429) return reply({ error: limit }, 429);
-        if (!response.ok) return reply({ error: unavailable }, 503);
+        const response = await ai.generate(prompt, signal);
+        if (!response.ok) return aiProblem(response, unavailable);
         const guide = readCareerGuide(await readCandidate(response), skills, input);
         if (!guide) return reply({ error: "Gemini returned incomplete guidance. Please retry." }, 502);
         // Atomically recheck both skill and progress versions before replacing the previous roadmaps.
