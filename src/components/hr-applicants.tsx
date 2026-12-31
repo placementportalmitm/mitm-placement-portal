@@ -1,6 +1,6 @@
 "use client";
 
-import { SlidersHorizontal } from "lucide-react";
+import { PanelsTopLeft, SlidersHorizontal } from "lucide-react";
 import { useRef, useState, useId } from "react";
 import { supabase } from "@/lib/supabase";
 import { branchOf, canDecide, filterApplicants, filterError, initialApplicantFilters, selectedApplicants,
@@ -9,6 +9,7 @@ import { formatStageTime, stageNames, type Interview } from "@/lib/application-h
 import { compareSkills, parseSkills } from "@/lib/skill-matching";
 import { DocumentDownload } from "./student-document";
 import { ProjectReviewButton } from "./project-review";
+import { ShowcaseDialog, useSharedPortfolios } from "./portfolio-showcase";
 import { InterviewEditor } from "./interview-editor";
 import { BulkInterviews } from "./bulk-interviews";
 import { EvaluationButton, EvaluationDialog } from "./interview-evaluations";
@@ -82,6 +83,8 @@ function ApplicantStage({ app, approved, changeStage, schedule }: Pick<Props, "a
 }
 
 export function HRApplicants({ job, applicants, approved, reload, changeStage, schedule }: Props) {
+    const shared = useSharedPortfolios(job.id, approved, applicants);
+    const [showcase,setShowcase] = useState<string|null>(null);
     const [evaluating, setEvaluating] = useState<Application | null>(null);
     const [board, setBoard] = useState(false);
     const filtersId = useId();
@@ -296,6 +299,13 @@ export function HRApplicants({ job, applicants, approved, reload, changeStage, s
                                     <h4 className="text-base font-bold text-slate-950">{s?.full_name || "Profile unavailable"}</h4>
                                     <p>{s?.usn} · {branchOf(app) || "Branch unavailable"}</p>
                                     {approved && <DocumentDownload field="resume_url" path={s?.resume_url ?? null} />}
+                                    {approved && shared.has(app.id) && <button type="button"
+                                        onClick={()=>setShowcase(app.id)}
+                                        className="flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
+                                        <PanelsTopLeft size={16}/>View portfolio
+                                    </button>}
+                                    {approved && showcase===app.id && <ShowcaseDialog name={s?.full_name||"Applicant"}
+                                        application={app.id} close={()=>setShowcase(null)}/>}
                                     {approved && <ProjectReviewButton recruiter application={app.id}
                                         title={[s?.full_name, job.title].filter(Boolean).join(" · ")} />}
                                     {app.rules_accepted_at && <p className="text-xs text-slate-500">

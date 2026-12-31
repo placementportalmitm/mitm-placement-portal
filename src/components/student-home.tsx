@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { openPanel, visit } from "./portal-navigation";
-import { ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, CheckCircle2, ChevronRight, CircleHelp, Compass, FileSearch, GraduationCap, House, ListChecks, MapPin, MessagesSquare, Minus, NotebookPen, Rocket, Sparkles, Trophy, UserRound, X } from "lucide-react";
+import { ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, CheckCircle2, ChevronRight, CircleHelp, Compass, FileSearch, GraduationCap, House, ListChecks, MapPin, MessagesSquare, Minus, NotebookPen, PanelsTopLeft, Rocket, Sparkles, Trophy, UserRound, X } from "lucide-react";
 import { activeInterviews, formatStageTime, type StudentApplication } from "@/lib/application-history";
 import { acceptsApplications } from "@/lib/drive-search";
 import { applicationBlockReason, type StudentAcademics } from "@/lib/drive-eligibility";
@@ -16,12 +16,13 @@ const SkillGap = dynamic(() => import("./skill-gap").then(m=>m.SkillGap), {loadi
 const ResumeAnalysis = dynamic(() => import("./resume-analysis").then(m=>m.ResumeAnalysis), {loading:PanelLoading});
 const MockInterview = dynamic(() => import("./mock-interview").then(m=>m.MockInterview), {loading:PanelLoading});
 
-export type StudentSection = "overview" | "campus-drives" | "my-applications" | "profile" | "placement-support" | "career";
+export type StudentSection = "overview" | "campus-drives" | "my-applications" | "profile" | "portfolio" | "placement-support" | "career";
 export const studentNav: Destination<StudentSection>[] = [
     {key:"overview",name:"Overview",short:"Home",icon:House,group:"Workspace"},
     {key:"campus-drives",name:"Campus Drives",short:"Drives",icon:BriefcaseBusiness},
     {key:"my-applications",name:"My Applications",short:"Applications",icon:ListChecks},
     {key:"profile",name:"My profile",short:"Profile",icon:UserRound},
+    {key:"portfolio",name:"Portfolio",icon:PanelsTopLeft},
     {key:"career",name:"Career guidance",icon:Compass,group:"Preparation"},
     {key:"placement-support",name:"Placement support",icon:CircleHelp},
 ];

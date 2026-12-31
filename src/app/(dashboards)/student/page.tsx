@@ -4,7 +4,8 @@ import { ProgrammeContext } from "@/components/programme-provider";
 import { learningContext } from "@/lib/programme-learning";
 import { PortalFrame, Empty } from "@/components/portal-frame";
 import { useFeedback, OfferConfirmation } from "@/components/portal-feedback";
-import { DashboardLoading } from "@/components/panel-loading";
+import { DashboardLoading, PanelLoading } from "@/components/panel-loading";
+import dynamic from "next/dynamic";
 import { programmeGroups, programmes, semesterCount } from "@/lib/programmes";
 import { usePortalRoute, visit } from "@/components/portal-navigation";
 import { studentNav, studentSection, StudentHome, AgentBar } from "@/components/student-home";
@@ -39,6 +40,8 @@ import { useDriveClock } from "@/lib/use-drive-clock";
 import { applicationBlockReason } from "@/lib/drive-eligibility";
 import { batchLabel } from "@/lib/placement-report";
 import { useRouter } from "next/navigation";
+
+const PortfolioEditor = dynamic(() => import("@/components/portfolio-editor"), { loading: PanelLoading });
 
 interface StudentProfile extends StudentDocuments {
     professional: ProfessionalProfile | null;
@@ -530,6 +533,7 @@ export default function StudentDashboard() {
                     )}
                 </>}
                 {section==="overview" && <AiUsefulness key={profile.id}/>}
+                {section==="portfolio" && <PortfolioEditor profile={profile} key={profile.id}/>}
                 {section==="profile" && <>
                     <div className="rv-page-title"><div><h2>My profile</h2><p>{profile.full_name} · {profile.usn}</p></div>
                     <button type="button" className="rv-primary" onClick={edit}><PencilLine size={16}/> Edit Profile</button></div>
@@ -584,6 +588,7 @@ export default function StudentDashboard() {
                         </div>
                     </div>
                     <ProfessionalSummary value={profile.professional} onEdit={() => visit("professional-details")} />
+                    <button type="button" className="rv-link justify-self-start font-semibold text-indigo-700" onClick={()=>visit("portfolio")}>Manage portfolio and recruiter access →</button>
                 </>}
                 {section==="placement-support" && (
                     <StudentSupport key={"support-" + profile.id} studentId={profile.id} jobs={jobs}

@@ -9,7 +9,8 @@ import fonts from "pdfmake/build/vfs_fonts.js";
 const root = "supabase/local-exports/phase6/";
 // Keep interview test credentials separate from existing classroom manifests.
 const operations = process.argv.includes("--operations");
-const dir = root + (operations ? "operations/" : process.argv.includes("--reliability") ? "reliability/" :
+const dir = root + (process.argv.includes("--portfolio") ? "portfolio/" :
+    operations ? "operations/" : process.argv.includes("--reliability") ? "reliability/" :
     process.argv.includes("--preparation") ? "preparation/" :
     process.argv.includes("--interview") ? "interview/" : "");
 const project = "anonuecqvezwckbrriap";
