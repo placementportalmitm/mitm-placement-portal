@@ -2,15 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Mic, Square, Volume2 } from "lucide-react";
-import { answerLimit, transcribe, type SpeechResults } from "@/lib/mock-interview";
+import { answerLimit, transcribe } from "@/lib/mock-interview";
+import { deviceDictation, supportsDeviceMic, type Dictation } from "@/lib/device-dictation";
 
 // Recognition is still prefixed on some browsers and absent from TypeScript's DOM library.
-type Recognizer = {
+type Recognizer = Dictation & {
     lang: string; continuous: boolean; interimResults: boolean;
-    onstart: () => void; onend: () => void;
-    onerror: (event: { error: string }) => void;
-    onresult: (event: { results: SpeechResults }) => void;
-    start(): void; stop(): void; abort(): void;
 };
 type SpeechWindow = Window & {
     SpeechRecognition?: new () => Recognizer;
@@ -25,13 +22,17 @@ function canPlay() {
 }
 const subscribe = () => () => {};
 const unsupported = () => false;
+// Retain the working microphone mode across questions, only for this page.
+let preferDevice = false;
+function rememberMode(device: boolean) { preferDevice = device; }
 const playbackError = "Couldn’t play the question. Read it above or tap Play question to retry.";
 const micErrors: Record<string, string> = {
     "not-allowed": "Microphone access was denied. Allow it in site settings or type your answer.",
     "service-not-allowed": "Speech recognition is blocked. You can type instead.",
     "audio-capture": "No microphone available. Check your input device or type instead.",
     "no-speech": "No speech detected. Try speaking closer to the microphone or type instead.",
-    "network": "The speech service is offline. Continue typing or try again.",
+    "network": "Browser speech couldn’t connect. Try your phone or laptop’s keyboard dictation, or type here.",
+    "device-error": "Device dictation couldn’t start. Check your connection for the first download, or try keyboard dictation.",
     "language-not-supported": "English dictation is unavailable on this device. Please type your answer.",
 };
 const micError = "Dictation stopped. You can edit your answer or try the microphone again.";
@@ -69,16 +70,26 @@ export function ReadQuestions({ checked, change }: { checked: boolean; change: (
 // Mount one per question. Only the visible, active recognizer can update its own draft.
 export function VoiceAnswer({ id, describedBy, question, label, autoRead, value, onChange, limit = answerLimit,
     disabled, locked, focus, children }: Props) {
-    const canListen = useSyncExternalStore(subscribe, () => !!recognition() && window.isSecureContext, unsupported);
+    const native = useSyncExternalStore(subscribe, () => !!recognition() && window.isSecureContext, unsupported);
+    const local = useSyncExternalStore(subscribe, supportsDeviceMic, unsupported);
+    const [selected, setSelected] = useState(() => preferDevice);
+    const device = local && (selected || !native);
+    const canListen = native || local;
     const playback = useSyncExternalStore(subscribe, canPlay, unsupported);
     const utterance = useRef<SpeechSynthesisUtterance | null>(null);
-    const mic = useRef<Recognizer | null>(null);
+    const mic = useRef<Dictation | null>(null);
     const timeout = useRef<number | undefined>(undefined);
     const [speaking, setSpeaking] = useState(false);
-    const [status, setStatus] = useState<"idle" | "starting" | "listening" | "stopping">("idle");
+    const [status, setStatus] = useState<"idle" | "preparing" | "starting" | "listening" | "stopping">("idle");
     const [interim, setInterim] = useState(false);
     const [notice, setNotice] = useState("");
     const active = status !== "idle";
+
+    function chooseDevice(enabled: boolean) {
+        rememberMode(enabled);
+        setSelected(enabled);
+        setNotice("");
+    }
 
     const silence = useCallback(() => {
         if (!utterance.current) return;
@@ -151,31 +162,45 @@ export function VoiceAnswer({ id, describedBy, question, label, autoRead, value,
 
     function stopListening() {
         if (!mic.current) return;
-        if (status === "starting") return finish("Microphone cancelled.");
+        if (status === "starting" || status === "preparing") return finish("Microphone cancelled.");
         setStatus("stopping");
         window.clearTimeout(timeout.current);
         // Most engines provide one last result after stop(). Never strand an answer if onend is lost.
-        timeout.current = window.setTimeout(() => finish("Check the last words before continuing."), 2500);
+        timeout.current = window.setTimeout(() => finish("Check the last words before continuing."), device ? 8000 : 2500);
         try { mic.current.stop(); }
         catch { finish(micError); }
     }
 
     function listen() {
         const Recognition = recognition();
-        if (!Recognition || mic.current || document.hidden) return;
+        if (mic.current || document.hidden) return;
         silence();
         setNotice("");
         try {
-            const engine = new Recognition();
+            const waiting = () => {
+                window.clearTimeout(timeout.current);
+                setStatus("starting");
+                timeout.current = window.setTimeout(() => finish("Microphone access timed out. Type or try again."), 30000);
+            };
+            let engine: Dictation;
+            if (device) {
+                setStatus("preparing");
+                engine = deviceDictation(waiting);
+                timeout.current = window.setTimeout(() => finish(micErrors["device-error"]), 125000);
+            } else if (Recognition) {
+                const browser = new Recognition();
+                browser.lang = "en-IN";
+                browser.continuous = true;
+                browser.interimResults = true;
+                engine = browser;
+                waiting();
+            } else return;
             mic.current = engine;
-            engine.lang = "en-IN";
-            engine.continuous = true;
-            engine.interimResults = true;
             engine.onstart = () => {
                 if (mic.current !== engine) return;
                 window.clearTimeout(timeout.current);
                 setStatus("listening");
-                timeout.current = window.setTimeout(() => finish("90 seconds reached. Review your answer or start the mic again."), duration * 1000);
+                timeout.current = window.setTimeout(stopListening, duration * 1000);
             };
             engine.onresult = event => {
                 if (mic.current !== engine || !event.results.length) return;
@@ -185,13 +210,15 @@ export function VoiceAnswer({ id, describedBy, question, label, autoRead, value,
                 if (draft.full) finish("Character limit reached. Review the end of your answer.");
             };
             engine.onerror = event => {
-                if (mic.current === engine) finish(micErrors[event.error] ?? micError);
+                if (mic.current !== engine) return;
+                if (!device && local && ["network", "service-not-allowed", "language-not-supported"].includes(event.error)) {
+                    chooseDevice(true);
+                    finish("Browser speech couldn’t connect. Tap Use device mic and wait for Listening before speaking again.");
+                } else finish(micErrors[event.error] ?? micError);
             };
             engine.onend = () => {
                 if (mic.current === engine) finish("Mic off. Check your words or tap the mic to add more.", false);
             };
-            setStatus("starting");
-            timeout.current = window.setTimeout(() => finish("Microphone access timed out. Type or try again."), 30000);
             engine.start();
         } catch {
             finish(micError);
@@ -199,7 +226,8 @@ export function VoiceAnswer({ id, describedBy, question, label, autoRead, value,
         }
     }
 
-    const hint = status === "starting" ? "Waiting for microphone access…"
+    const hint = status === "preparing" ? "Preparing device dictation… First download is about 48 MB. Your mic is off."
+        : status === "starting" ? "Waiting for microphone access…"
         : status === "stopping" ? "Finishing transcript…"
         : status === "listening" ? (interim ? "Listening · live draft" : "Listening…")
         : notice;
@@ -211,7 +239,7 @@ export function VoiceAnswer({ id, describedBy, question, label, autoRead, value,
                     className={button + (active ? " bg-rose-600 text-white hover:bg-rose-700" : " bg-indigo-100 text-indigo-900 hover:bg-indigo-200")}
                     onClick={active ? stopListening : listen}>
                     {active ? <Square size={15} fill="currentColor" aria-hidden /> : <Mic size={17} aria-hidden />}
-                    {active ? "Stop mic" : "Use mic"}
+                    {status === "preparing" ? "Cancel" : active ? "Stop mic" : device ? "Use device mic" : "Use mic"}
                 </button>}
                 {playback && <button type="button" disabled={disabled || active || locked}
                     className={button + " border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}
@@ -220,9 +248,15 @@ export function VoiceAnswer({ id, describedBy, question, label, autoRead, value,
                     {speaking ? "Stop playback" : "Play question"}
                 </button>}
             </div>
-            {!active && <p className="text-xs leading-5 text-slate-600">{canListen
-                ? "English · 90 seconds per turn. Your browser may send audio to its speech service. Recruvia only receives text."
-                : "Live dictation is unavailable in this browser. Type your answer below."}</p>}
+            {!active && <div className="text-xs leading-5 text-slate-600">
+                {!canListen ? "Live dictation is unavailable here. Try Chrome or Safari, keyboard dictation or typing."
+                    : device ? "On-device English · 90 seconds per turn. First download about 48 MB. Audio stays on this device."
+                    : "English · 90 seconds per turn. Your browser may send audio to its speech service. Recruvia only receives text."}
+                {local && native && <button type="button" disabled={disabled || locked} onClick={() => chooseDevice(!device)}
+                    className="block min-h-9 font-semibold text-indigo-700 hover:underline">
+                    {device ? "Switch to browser speech" : "Switch to device dictation"}
+                </button>}
+            </div>}
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span role="status" className="flex items-center gap-2 font-medium text-indigo-900 empty:hidden">
                     {status === "listening" && <span className="size-2 shrink-0 rounded-full bg-rose-600 motion-safe:animate-pulse" aria-hidden />}

@@ -4,13 +4,15 @@
 
 1. In the student portal, open **AI agents → Mock interview**. Choose a drive you applied to.
 2. Choose **Technical** or **HR**. Enable **Read questions aloud** if you want automatic playback, then start the interview. Use **Play question** to replay a prompt.
-3. Type, or tap **Use mic** and allow microphone access. Speak in English. Stop the mic to correct your transcript. You can dictate more than once. Every turn is limited to 90 seconds.
+3. Type, or tap **Use mic** and allow microphone access. If the browser speech service fails, tap **Use device mic**. You can also choose **Switch to device dictation** in advance. Wait for **Listening**, then speak in English. Stop the mic to correct your transcript. You can dictate more than once. Every turn is limited to 90 seconds.
 4. **Ask follow-up** sends the current answer to Gemini. Review the follow-up, answer it, or skip it to return to your first answer. You can also go straight to the next question. The three main questions keep their original weights.
 5. Choose **Get feedback**. Check the rubric for each question. Select **Revise answer** to practise the weakest area and compare the two scores. Only your own words are copied into the revision editor. While the draft is available, the editor checks for a change beyond spacing, case and basic punctuation. A round reopened from history starts with a blank answer because the draft is no longer available.
 
 ## Data and access
 
 - Gemini writes the questions. The browser handles speech synthesis and English (India) dictation. [Browser recognition support varies](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition). A browser may process speech through its provider. Use HTTPS or localhost. Typing works without voice support or permission.
+- Device dictation uses a [Vosk English model](https://alphacephei.com/vosk/models) and [vosk-browser](https://github.com/ccoreilly/vosk-browser). The portal serves about 48 MB of assets on first use. Recognition runs locally in a worker. Use a recent browser with microphone permissions, WebAssembly, AudioWorklet and IndexedDB. Check names, numbers and technical terms before sending.
+- The npm prebuild and predev steps prepare the model and licence notices. On a fresh build the script downloads the official ZIP, verifies its pinned checksum and repackages the model for the browser. Reuse the cached ZIP in `node_modules/.cache/recruvia` for repeat builds.
 - No audio is uploaded to Recruvia. A microphone tap stops playback. Changing tabs, closing the interview, ending a turn or reaching the time limit stops recognition. Late results from old turns are ignored.
 - Interim text stays in the draft. The student chooses when to send an answer for a follow-up, full feedback or revision. Review the text first and omit private information. The portal saves coaching feedback, which can reference the answer. It has no audio or transcript column.
 - The follow-up route checks authentication, the signed question set, application ownership and the existing interview limits. It uses the interview review budget and requests one short question. No additional embedding is needed. If generation fails, the student can continue with the original text.
@@ -23,4 +25,5 @@ Use the existing isolated staging demo workflow with `--voice` for setup, upload
 
 - Unit tests cover interim and final transcripts, character limits, signed sessions, response validation, prompt scope and clarification assembly.
 - The browser tests simulate speech events. They check spoken text, replay, dictation, interruption, permission denial, an unavailable speech service, recovery after a failed follow-up, question navigation, typed fallback, mobile layout, rubric feedback and review history.
+- For the decoder test, save a synthetic mono PCM WAV named `synthetic.wav` under the ignored `supabase/local-exports/phase6/voice/` folder. Include the sentence “I would check the data and compare the results. We worked together to solve the problem.” Add `--device` to the staging browser test. Chrome uses that file as its microphone, with the browser recognition service failure simulated and the local decoder running normally.
 - Before a wider release, test audible playback and real microphone accuracy on a phone and laptop. Check a quiet room and background noise, numbers, technical terms, changing tabs, stopping and revoking permission. Verify that a correction is reflected in the submitted text. Use fictional examples.

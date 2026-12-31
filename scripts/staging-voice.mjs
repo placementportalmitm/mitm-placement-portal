@@ -1,15 +1,21 @@
 // Run against staging-demo.mjs --voice, with its temporary student and local preview.
-// Browser speech doubles only. Gemini, Auth, history and the interview route run normally.
+// Browser speech doubles. Add --device with a synthetic WAV to exercise the real local decoder.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { resolve } from "node:path";
 
 const { chromium } = createRequire(import.meta.url)(process.env.RECRUVIA_PLAYWRIGHT_PATH || "playwright");
 const dir = "supabase/local-exports/phase6/voice/";
 const { interview } = JSON.parse(readFileSync(dir + "accounts.json", "utf8"));
 const origin = "http://127.0.0.1:3217";
 const project = "anonuecqvezwckbrriap.supabase.co";
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const device = process.argv.includes("--device");
+const fixture = resolve(dir, "synthetic.wav");
+if (device) assert.equal(readFileSync(fixture).toString("ascii", 0, 4), "RIFF");
+const browser = await chromium.launch({ channel: "chrome", headless: true, args: device ? [
+    "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--use-file-for-fake-audio-capture=" + fixture,
+] : [] });
 const page = await browser.newPage({ viewport: { width: 1360, height: 960 }, serviceWorkers: "block" });
 const hr = process.argv.includes("--hr");
 const prefix = hr ? "hr-" : "technical-";
@@ -150,8 +156,29 @@ try {
     await say([["Extra detail", true]]);
     await draftIs(first + " My correction. Extra detail");
     await page.evaluate(() => window.voice.engine.onerror({ error: "network" }));
-    await dialog.getByText(/speech service is offline/).waitFor();
+    await dialog.getByText(/Browser speech couldn’t connect/).waitFor();
+    await button("Use device mic").waitFor();
     assert.equal(await answer.inputValue(), first + " My correction. Extra detail");
+    if (device) {
+        await page.evaluate(() => {
+            const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            navigator.mediaDevices.getUserMedia = async options => {
+                window.voice.input = await capture(options);
+                return window.voice.input;
+            };
+        });
+        await click("Use device mic");
+        await dialog.getByText(/^Listening/).waitFor({ timeout: 125000 });
+        await page.waitForFunction(() => /check the data|compare the results|work(ed)? together/i.test(
+            document.querySelector("#practice-answer").value.split("Extra detail").at(-1)));
+        await click("Stop mic");
+        await button("Use device mic").waitFor();
+        assert.ok((await answer.inputValue()).startsWith(first + " My correction. Extra detail "));
+        assert.ok(await answer.isEditable());
+        assert.ok(await page.evaluate(() => window.voice.input.getAudioTracks().every(t => t.readyState === "ended")));
+        console.log("PASS · on-device speech recognition from a synthetic microphone");
+    }
+    await click("Switch to browser speech");
     await answer.fill(first + " My correction.");
     await click("Use mic");
     await page.evaluate(() => window.voice.engine.onerror({ error: "not-allowed" }));
@@ -192,7 +219,8 @@ try {
     });
     await click("Next question");
     await heard();
-    await dialog.getByText(/Live dictation is unavailable/).waitFor();
+    await button("Use device mic").waitFor();
+    assert.ok(await answer.isEditable());
     await answer.fill(hr ? "I failed to update a client. I apologized and shared weekly updates to restore trust." :
         "I would check an index using the query plan and compare latency with storage costs.");
     await screenshot("typing", 360, 800);
