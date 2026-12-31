@@ -1,0 +1,245 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Mic, Square, Volume2 } from "lucide-react";
+import { answerLimit, transcribe, type SpeechResults } from "@/lib/mock-interview";
+
+// Recognition is still prefixed on some browsers and absent from TypeScript's DOM library.
+type Recognizer = {
+    lang: string; continuous: boolean; interimResults: boolean;
+    onstart: () => void; onend: () => void;
+    onerror: (event: { error: string }) => void;
+    onresult: (event: { results: SpeechResults }) => void;
+    start(): void; stop(): void; abort(): void;
+};
+type SpeechWindow = Window & {
+    SpeechRecognition?: new () => Recognizer;
+    webkitSpeechRecognition?: new () => Recognizer;
+};
+function recognition() {
+    const browser = window as SpeechWindow;
+    return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+}
+function canPlay() {
+    return !!window.speechSynthesis && !!window.SpeechSynthesisUtterance;
+}
+const subscribe = () => () => {};
+const unsupported = () => false;
+const playbackError = "Couldn’t play the question. Read it above or tap Play question to retry.";
+const micErrors: Record<string, string> = {
+    "not-allowed": "Microphone access was denied. Allow it in site settings or type your answer.",
+    "service-not-allowed": "Speech recognition is blocked. You can type instead.",
+    "audio-capture": "No microphone available. Check your input device or type instead.",
+    "no-speech": "No speech detected. Try speaking closer to the microphone or type instead.",
+    "network": "The speech service is offline. Continue typing or try again.",
+    "language-not-supported": "English dictation is unavailable on this device. Please type your answer.",
+};
+const micError = "Dictation stopped. You can edit your answer or try the microphone again.";
+const duration = 90;
+
+function TimeLeft() {
+    const [seconds, setSeconds] = useState(duration);
+    useEffect(() => {
+        const until = Date.now() + duration * 1000;
+        const timer = window.setInterval(() => setSeconds(Math.max(0, Math.ceil((until - Date.now()) / 1000))), 1000);
+        return () => window.clearInterval(timer);
+    }, []);
+    return <span role="timer" aria-label="Dictation time left"
+        className={"font-semibold tabular-nums " + (seconds <= 10 ? "text-rose-700" : "text-slate-600")}>
+        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} left
+    </span>;
+}
+
+type Props = {
+    id: string; describedBy: string; question: string; label: string; autoRead?: boolean;
+    value: string; onChange: (answer: string) => void; limit?: number;
+    disabled: boolean; locked?: boolean; focus?: (field: HTMLTextAreaElement | null) => void;
+    children: ReactNode;
+};
+
+export function ReadQuestions({ checked, change }: { checked: boolean; change: (checked: boolean) => void }) {
+    const supported = useSyncExternalStore(subscribe, canPlay, unsupported);
+    return supported && <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-indigo-100 bg-white px-4 py-3 text-indigo-950">
+        <Volume2 size={20} aria-hidden />
+        <span className="flex-1 font-semibold">Read questions aloud</span>
+        <input type="checkbox" className="size-5 accent-indigo-600" checked={checked} onChange={e => change(e.target.checked)} />
+    </label>;
+}
+
+// Mount one per question. Only the visible, active recognizer can update its own draft.
+export function VoiceAnswer({ id, describedBy, question, label, autoRead, value, onChange, limit = answerLimit,
+    disabled, locked, focus, children }: Props) {
+    const canListen = useSyncExternalStore(subscribe, () => !!recognition() && window.isSecureContext, unsupported);
+    const playback = useSyncExternalStore(subscribe, canPlay, unsupported);
+    const utterance = useRef<SpeechSynthesisUtterance | null>(null);
+    const mic = useRef<Recognizer | null>(null);
+    const timeout = useRef<number | undefined>(undefined);
+    const [speaking, setSpeaking] = useState(false);
+    const [status, setStatus] = useState<"idle" | "starting" | "listening" | "stopping">("idle");
+    const [interim, setInterim] = useState(false);
+    const [notice, setNotice] = useState("");
+    const active = status !== "idle";
+
+    const silence = useCallback(() => {
+        if (!utterance.current) return;
+        utterance.current = null;
+        window.speechSynthesis.cancel();
+        setSpeaking(false);
+    }, []);
+
+    const play = useCallback(() => {
+        if (!canPlay() || mic.current || document.hidden) return;
+        silence();
+        setNotice("");
+        const speech = new SpeechSynthesisUtterance(question);
+        utterance.current = speech;
+        speech.lang = "en-IN";
+        speech.rate = 0.95;
+        speech.onend = () => {
+            if (utterance.current !== speech) return;
+            utterance.current = null;
+            setSpeaking(false);
+        };
+        speech.onerror = () => {
+            if (utterance.current !== speech) return;
+            utterance.current = null;
+            setSpeaking(false);
+            setNotice(playbackError);
+        };
+        setSpeaking(true);
+        try { window.speechSynthesis.speak(speech); }
+        catch { silence(); setNotice(playbackError); }
+    }, [question, silence]);
+
+    const finish = useCallback((message: string, abort = true) => {
+        const current = mic.current;
+        if (!current) return;
+        mic.current = null;
+        window.clearTimeout(timeout.current);
+        setStatus("idle");
+        setInterim(false);
+        setNotice(message);
+        if (abort) {
+            try { current.abort(); } catch { /* The browser may already have stopped recognition. */ }
+        }
+    }, []);
+
+    useEffect(() => {
+        function stop() {
+            silence();
+            finish("Microphone stopped. Check the draft before continuing.");
+        }
+        function visibility() { if (document.hidden) stop(); }
+        document.addEventListener("visibilitychange", visibility);
+        window.addEventListener("pagehide", stop);
+        return () => {
+            document.removeEventListener("visibilitychange", visibility);
+            window.removeEventListener("pagehide", stop);
+            stop();
+        };
+    }, [finish, silence]);
+
+    useEffect(() => {
+        // Defer by one frame so a discarded mount never starts speaking.
+        const frame = window.requestAnimationFrame(() => { if (autoRead) play(); });
+        return () => window.cancelAnimationFrame(frame);
+    }, [autoRead, play]);
+
+    useEffect(() => {
+        if (disabled || locked) silence();
+    }, [disabled, locked, silence]);
+
+    function stopListening() {
+        if (!mic.current) return;
+        if (status === "starting") return finish("Microphone cancelled.");
+        setStatus("stopping");
+        window.clearTimeout(timeout.current);
+        // Most engines provide one last result after stop(). Never strand an answer if onend is lost.
+        timeout.current = window.setTimeout(() => finish("Check the last words before continuing."), 2500);
+        try { mic.current.stop(); }
+        catch { finish(micError); }
+    }
+
+    function listen() {
+        const Recognition = recognition();
+        if (!Recognition || mic.current || document.hidden) return;
+        silence();
+        setNotice("");
+        try {
+            const engine = new Recognition();
+            mic.current = engine;
+            engine.lang = "en-IN";
+            engine.continuous = true;
+            engine.interimResults = true;
+            engine.onstart = () => {
+                if (mic.current !== engine) return;
+                window.clearTimeout(timeout.current);
+                setStatus("listening");
+                timeout.current = window.setTimeout(() => finish("90 seconds reached. Review your answer or start the mic again."), duration * 1000);
+            };
+            engine.onresult = event => {
+                if (mic.current !== engine || !event.results.length) return;
+                const draft = transcribe(value, event.results, limit);
+                onChange(draft.value);
+                setInterim(draft.interim);
+                if (draft.full) finish("Character limit reached. Review the end of your answer.");
+            };
+            engine.onerror = event => {
+                if (mic.current === engine) finish(micErrors[event.error] ?? micError);
+            };
+            engine.onend = () => {
+                if (mic.current === engine) finish("Mic off. Check your words or tap the mic to add more.", false);
+            };
+            setStatus("starting");
+            timeout.current = window.setTimeout(() => finish("Microphone access timed out. Type or try again."), 30000);
+            engine.start();
+        } catch {
+            finish(micError);
+            setNotice(micError);
+        }
+    }
+
+    const hint = status === "starting" ? "Waiting for microphone access…"
+        : status === "stopping" ? "Finishing transcript…"
+        : status === "listening" ? (interim ? "Listening · live draft" : "Listening…")
+        : notice;
+    const button = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50";
+    return <>
+        <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+                {canListen && <button type="button" disabled={disabled || locked || status === "stopping" || (!active && value.length >= limit)}
+                    className={button + (active ? " bg-rose-600 text-white hover:bg-rose-700" : " bg-indigo-100 text-indigo-900 hover:bg-indigo-200")}
+                    onClick={active ? stopListening : listen}>
+                    {active ? <Square size={15} fill="currentColor" aria-hidden /> : <Mic size={17} aria-hidden />}
+                    {active ? "Stop mic" : "Use mic"}
+                </button>}
+                {playback && <button type="button" disabled={disabled || active || locked}
+                    className={button + " border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}
+                    onClick={speaking ? silence : play}>
+                    {speaking ? <Square size={15} fill="currentColor" aria-hidden /> : <Volume2 size={17} aria-hidden />}
+                    {speaking ? "Stop playback" : "Play question"}
+                </button>}
+            </div>
+            {!active && <p className="text-xs leading-5 text-slate-600">{canListen
+                ? "English · 90 seconds per turn. Your browser may send audio to its speech service. Recruvia only receives text."
+                : "Live dictation is unavailable in this browser. Type your answer below."}</p>}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span role="status" className="flex items-center gap-2 font-medium text-indigo-900 empty:hidden">
+                    {status === "listening" && <span className="size-2 shrink-0 rounded-full bg-rose-600 motion-safe:animate-pulse" aria-hidden />}
+                    {hint}
+                </span>
+                {status === "listening" && <TimeLeft />}
+            </div>
+            <div className="flex justify-between gap-2">
+                <label className="font-semibold text-slate-900" htmlFor={id}>{label}</label>
+                <span className="text-xs tabular-nums text-slate-600">{value.length} / {limit}</span>
+            </div>
+            <textarea id={id} ref={focus} aria-describedby={describedBy} maxLength={limit} rows={4} disabled={disabled || locked}
+                readOnly={active} value={value} onChange={e => onChange(e.target.value)}
+                placeholder={active ? "Your words will appear here…" : "Explain your thinking with a specific example…"}
+                className={"block w-full rounded-xl border bg-white p-3 text-base leading-relaxed text-slate-950 focus:outline-indigo-600 "
+                    + (active ? "border-indigo-400 ring-4 ring-indigo-50" : "border-slate-300")} />
+        </div>
+        <fieldset className="min-w-0 space-y-3" disabled={active || disabled}>{children}</fieldset>
+    </>;
+}

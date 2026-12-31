@@ -9,10 +9,38 @@ export type Revision = { index: number; review: Evaluation };
 export type Attempt = { id: string; completedAt: string; reviews: Review[] };
 export type InterviewRequest = Practice & (
     { action: "retry"; attempt: string; index: number; answer: string } |
+    { action: "followup"; session: Session; index: number; answer: string } |
     { action: "start" } | { action: "review"; session: Session; answers: string[] }
 );
 
 export const answerLimit = 2000;
+export const followUpLimit = 240;
+// Leave room for the generated question, separators and a clarification in the graded answer.
+export const firstAnswerLimit = answerLimit - followUpLimit - 150;
+export type FollowUp = { question: string; reply: string };
+
+export function withClarification(answer: string, followUp: FollowUp | null) {
+    if (!followUp) return answer;
+    return answer.trim() + "\n\nFollow-up prompt: " + followUp.question + "\nMy clarification: " + followUp.reply;
+}
+
+// Ignore formatting differences introduced by dictation when comparing an in-session revision.
+export function revisedAnswer(original: string, draft: string) {
+    const words = (text: string) => text.toLowerCase().replace(/[\s.,!?;:]+/g, " ").trim();
+    const updated = words(draft);
+    return !!updated && updated !== words(original);
+}
+
+export type SpeechResults = ArrayLike<{ 0: { transcript: string }; isFinal: boolean }>;
+
+// Web Speech replaces interim alternatives and repeats earlier final results on each event.
+export function transcribe(base: string, results: SpeechResults, limit: number) {
+    const parts = Array.from(results);
+    const spoken = parts.map(part => part[0].transcript.trim()).filter(Boolean).join(" ");
+    const draft = spoken ? [base.trimEnd(), spoken].filter(Boolean).join(" ") : base;
+    return { value: draft.slice(0, limit), full: draft.length >= limit, interim: parts.some(part => !part.isFinal) };
+}
+
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -45,14 +73,29 @@ export function interviewRequest(input: unknown): InterviewRequest | null {
             || !Number.isInteger(index) || index < 0 || index > 2 || !validText(answer, answerLimit)) return null;
         return { application, track, action, attempt, index, answer: answer.trim() };
     }
-    if (action !== "review" || !record(session) || typeof session.id !== "string" || !uuid.test(session.id)
+    if ((action !== "review" && action !== "followup") || !record(session) || typeof session.id !== "string" || !uuid.test(session.id)
         || typeof session.signature !== "string" || !/^[a-f0-9]{64}$/.test(session.signature)) return null;
     const questions = readQuestions(session);
-    const answers = triple(input.answers, answerLimit);
-    if (!questions || !answers) return null;
+    if (!questions) return null;
     const { level } = session;
     if (level !== undefined && level !== "Guided" && level !== "Standard" && level !== "Challenge") return null;
-    return { application, track, action, session: { ...(level ? { level } : {}), questions, id: session.id, signature: session.signature }, answers };
+    const bound: Session = { ...(level ? { level } : {}), questions, id: session.id, signature: session.signature };
+    if (action === "followup") {
+        const { index, answer } = input;
+        if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= questions.length
+            || !validText(answer, firstAnswerLimit)) return null;
+        return { application, track, action, session: bound, index, answer: answer.trim() };
+    }
+    const answers = triple(input.answers, answerLimit);
+    return answers ? { application, track, action, session: bound, answers } : null;
+}
+
+export function readFollowUp(data: unknown, questions: string[]) {
+    if (!record(data) || !validText(data.question, followUpLimit)) return null;
+    const question = data.question.trim();
+    if (!/^[^?\r\n]+\?$/.test(question) || /https?:|www\.|@|\b\d{10,}\b|[<>`]/i.test(question)
+        || questions.some(q => q.toLowerCase() === question.toLowerCase())) return null;
+    return question;
 }
 
 export function percentage(reviews: Review[]) {

@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { StudentDrive } from "./drive-details";
 import { InterviewCoach } from "./interview-coach";
+import { ReadQuestions, VoiceAnswer } from "./voice-answer";
 import { supabase } from "@/lib/supabase";
 import { formatStageTime } from "@/lib/application-history";
-import { answerLimit, percentage, practicePlan, progress, type Revision, type Attempt, type InterviewRequest, type Review, type Session, type Track } from "@/lib/mock-interview";
+import { answerLimit, firstAnswerLimit, percentage, practicePlan, progress, withClarification,
+    type FollowUp, type Revision, type Attempt, type InterviewRequest, type Review, type Session, type Track } from "@/lib/mock-interview";
 
 const SkillGap = dynamic(() => import("./skill-gap").then(m => m.SkillGap));
 
@@ -83,6 +85,12 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
     const [session, setSession] = useState<Session | null>(null);
     const [index, setIndex] = useState(0);
     const [answers, setAnswers] = useState<string[]>(["", "", ""]);
+    const [spoken, setSpoken] = useState(false);
+    const [followUps, setFollowUps] = useState<(FollowUp | null)[]>([null, null, null]);
+    const followUp = followUps[index];
+    const currentAnswer = followUp?.reply ?? answers[index];
+    const responses = answers.map((answer, i) => withClarification(answer, followUps[i]));
+    const remaining = followUp ? answerLimit - withClarification(answers[index], { ...followUp, reply: "" }).length : answerLimit;
     const [result, setResult] = useState<{ id: string; reviews: Review[] } | null>(null);
     const [draft, setDraft] = useState<string | null>(null);
     const [pending, setPending] = useState<Revision | null>(null);
@@ -109,6 +117,7 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
         setSession(null);
         setResult(null);
         setAnswers(["", "", ""]);
+        setFollowUps([null, null, null]);
         setIndex(0);
         setError("");
         dialog.current?.scrollTo(0, 0);
@@ -161,15 +170,30 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
         });
     }
 
+    function updateFollowUp(value: FollowUp | null) {
+        setFollowUps(previous => previous.map((old, i) => i === index ? value : old));
+    }
+
+    function askFollowUp() {
+        if (!session || followUp || !answers[index].trim() || answers[index].length > firstAnswerLimit) return;
+        void run("Preparing a follow-up based on your answer…", async () => {
+            const { question } = await generate(studentId, {
+                application, track, action: "followup", session, index, answer: answers[index],
+            });
+            updateFollowUp({ question, reply: "" });
+        });
+    }
+
     function submit() {
-        if (!session || !answers[index].trim()) return;
+        if (!session || !currentAnswer.trim()) return;
         if (index < 2) {
             setIndex(index + 1);
             setError("");
+            dialog.current?.scrollTo(0, 0);
             return;
         }
         void run("Reviewing your answers…", async () => {
-            const { reviews } = await generate(studentId, { application, track, action: "review", session, answers });
+            const { reviews } = await generate(studentId, { application, track, action: "review", session, answers: responses });
             // Preserve the review if storage fails. Retry saving without calling Gemini a second time.
             setResult({ id: session.id, reviews });
             setHistory(await journal(application, track, "save", session.id, reviews));
@@ -177,7 +201,7 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
     }
 
     return <><dialog ref={dialog} aria-labelledby="practice-title" onCancel={e => { e.preventDefault(); leave(true); }}
-        className="m-auto max-h-[92dvh] w-[94vw] max-w-2xl rounded-2xl bg-white text-left text-sm text-slate-700 shadow-xl backdrop:bg-slate-950/50 [overflow-wrap:anywhere]">
+        className="m-auto max-h-[92dvh] w-[min(94vw,47rem)] rounded-2xl bg-white text-left text-sm text-slate-700 shadow-xl backdrop:bg-slate-950/50 [overflow-wrap:anywhere]">
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white p-5 sm:px-7">
             <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">Gemini · Private practice</p>
@@ -211,8 +235,8 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
                         })}>Retry saving</button>}
                 </div>
                 {saved && !!job?.required_skills?.length && <button className={secondary + " w-full"}
-                    disabled={!!busy} onClick={() => setLesson("")}>Open today’s preparation plan →</button>}
-                <InterviewCoach reviews={result.reviews} answers={answers} track={track} saved={!!saved}
+                    disabled={!!busy || draft !== null} onClick={() => setLesson("")}>Open today’s preparation plan →</button>}
+                <InterviewCoach reviews={result.reviews} answers={answers} followUps={followUps} track={track} saved={!!saved} spoken={spoken}
                     busy={busy} draft={draft} pending={!!pending} revise={revise} skills={job?.required_skills ?? []}
                     edit={value => { setDraft(value); setPending(null); setError(""); }} study={setLesson} />
                 {saved && <button className="font-semibold text-rose-700" disabled={!!busy || draft !== null} onClick={() => {
@@ -226,22 +250,44 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
                 <div className="flex gap-2" aria-hidden="true">
                     {[0, 1, 2].map(n => <div key={n} className={"h-1.5 flex-1 rounded-full " + (n <= index ? "bg-indigo-600" : "bg-slate-100")} />)}
                 </div>
-                <h3 aria-live="polite" id="practice-question" className="text-lg font-semibold leading-relaxed text-slate-950">{session.questions[index]}</h3>
-                <label className="block font-medium" htmlFor="practice-answer">Your answer</label>
-                <textarea className="w-full rounded-xl border border-slate-300 p-3 text-base focus:outline-indigo-600" rows={6}
-                    disabled={!!busy} aria-describedby="practice-question" id="practice-answer" maxLength={answerLimit}
-                    placeholder="Explain your thinking with a specific example…" value={answers[index]}
-                    onChange={e => setAnswers(answers.map((old, i) => i === index ? e.target.value : old))} />
-                <p className="text-right text-xs text-slate-600">{answers[index].length} / {answerLimit}</p>
+                {followUp && <details className="rounded-xl bg-slate-50 p-3">
+                    <summary className="cursor-pointer font-semibold text-indigo-800">Follow-up · See your first answer</summary>
+                    <p className="my-2 font-semibold">{session.questions[index]}</p>
+                    <p className="whitespace-pre-wrap">{answers[index]}</p>
+                </details>}
+                <h3 aria-live="polite" id="practice-question" className="text-lg font-semibold leading-relaxed text-slate-950">
+                    {followUp?.question ?? session.questions[index]}
+                </h3>
+                <VoiceAnswer key={index + (followUp ? "-followup" : "-first")} id="practice-answer" describedBy="practice-question"
+                    question={followUp?.question ?? session.questions[index]} autoRead={spoken} limit={remaining}
+                    label={followUp ? "Your clarification" : "Your answer"} disabled={!!busy} value={currentAnswer}
+                    onChange={value => {
+                        if (followUp) updateFollowUp({ ...followUp, reply: value });
+                        else setAnswers(previous => previous.map((old, i) => i === index ? value : old));
+                    }}>
+                {followUp ? <button type="button" className="min-h-10 font-semibold text-indigo-700" onClick={() => {
+                    if (!followUp.reply.trim() || window.confirm("Discard this clarification and return to your first answer?")) {
+                        updateFollowUp(null);
+                        setError("");
+                    }
+                }}>Skip follow-up</button> : <div className="flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50 p-3">
+                    <button type="button" className={secondary} disabled={!currentAnswer.trim() || currentAnswer.length > firstAnswerLimit}
+                        onClick={askFollowUp}>Ask follow-up</button>
+                    <p className="min-w-32 flex-1 text-xs leading-5 text-indigo-950">
+                        {currentAnswer.length > firstAnswerLimit ? "Shorten to " + firstAnswerLimit + " characters to leave room for a follow-up."
+                            : "Optional · Send this answer to Gemini for a tailored question."}
+                    </p>
+                </div>}
                 <div className="flex flex-wrap justify-between gap-2">
                     <button type="button" className={secondary} disabled={!!busy}
-                        onClick={() => { if (!index) leave(false); else { setIndex(index - 1); setError(""); } }}>
+                        onClick={() => { if (!index) leave(false); else { setIndex(index - 1); setError(""); dialog.current?.scrollTo(0, 0); } }}>
                         {index === 0 ? "End round" : "Previous"}
                     </button>
-                    <button type="submit" className={primary} disabled={!!busy || !answers[index].trim()}>
+                    <button type="submit" className={primary} disabled={!!busy || !currentAnswer.trim()}>
                         {index === 2 ? "Get feedback" : "Next question"}
                     </button>
                 </div>
+                </VoiceAnswer>
             </form> : <>
                 <fieldset disabled={!!busy}>
                     <legend className="mb-3 font-bold text-slate-900">Choose your round</legend>
@@ -262,8 +308,9 @@ export function MockInterview({ application, job, title, studentId, close }: Pro
                     <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
                         <strong className="text-indigo-950">{plan.level} · 3 questions</strong>
                         <p className="mt-1">{plan.focus ? "Practise " + plan.focus.toLowerCase() + " based on your last " + plan.rounds + (plan.rounds === 1 ? " round." : " rounds.") :
-                            "Get a breakdown of each score, then try a follow-up and compare your answers."}</p>
+                            "Type or speak your answers, ask for a follow-up and get feedback on each response."}</p>
                     </div>
+                    <ReadQuestions checked={spoken} change={setSpoken} />
                     <p className="text-xs leading-5 text-slate-600">Gemini receives your programme, the role details and your answers. Leave out names, contact details and confidential information. Recruvia keeps your latest 30 reviews for each interview type on this application. Only feedback is saved. It may describe details of your answer. HR and TPOs cannot see your results.</p>
                 </div>
                 <button className={primary + " w-full"} disabled={!!busy || !history} onClick={start}>Start interview</button>

@@ -5,7 +5,7 @@ import { withGuidance } from "@/lib/hybrid-guidance";
 import { createClient } from "@supabase/supabase-js";
 import { readCandidate } from "@/lib/gemini-job-description";
 import { interviewPrompt, issueSession, validSession } from "@/lib/gemini-interview";
-import { type Attempt, interviewRequest, practicePlan, readCoaching, readQuestions } from "@/lib/mock-interview";
+import { type Attempt, interviewRequest, practicePlan, readCoaching, readQuestions, readFollowUp } from "@/lib/mock-interview";
 
 export const maxDuration = 60;
 
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         if (error || !user) return reply({ error: "Sign in again to practise." }, 401);
         const key = process.env.GEMINI_API_KEY?.trim();
         if (!key) return reply({ error: unavailable }, 503);
-        if (input.action === "review" && !validSession(key, user.id, input, input.session)) {
+        if ("session" in input && !validSession(key, user.id, input, input.session)) {
             return reply({ error: "This interview is no longer valid. Start a new practice session." }, 409);
         }
 
@@ -67,6 +67,15 @@ export async function POST(request: Request) {
         if (access || !job) return reply({ error: "Could not check your application. Try again." }, 503);
         if (!job.description?.trim() && !job.skills?.length && !job.title?.trim()) {
             return reply({ error: "This drive does not have enough role information for practice." }, 422);
+        }
+        if (input.action === "followup") {
+            // The signed question already contains the role context. One text generation, no new embedding.
+            const ai = aiGateway(db, user.id, key, "interview_review", input.application);
+            const signal = AbortSignal.any([request.signal, AbortSignal.timeout(22000)]);
+            const response = await ai.generate(interviewPrompt(job, input), signal);
+            if (!response.ok) return aiProblem(response, unavailable);
+            const question = readFollowUp(await readCandidate(response), input.session.questions);
+            return question ? reply({ question }) : reply({ error: "No clear follow-up this time. Continue with your answer or try again." }, 502);
         }
         const history = input.action === "review" ? { data: [], error: null } : await db.rpc("mock_interview", {
             p_application: input.application, p_track: input.track, p_action: "history",

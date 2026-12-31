@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { answerLimit, criteria, focusIndex, maximum, percentage, type Review, type Track } from "@/lib/mock-interview";
+import { criteria, focusIndex, maximum, percentage, revisedAnswer, type FollowUp, type Review, type Track } from "@/lib/mock-interview";
+import { VoiceAnswer } from "./voice-answer";
 
 type Props = {
-    reviews: Review[]; answers: string[]; track: Track; busy: string; saved: boolean;
+    reviews: Review[]; answers: string[]; track: Track; busy: string; saved: boolean; spoken: boolean;
+    followUps: (FollowUp | null)[];
     draft: string | null; pending: boolean; edit: (value: string | null) => void;
     revise: (index: number) => void; study: (skill: string) => void; skills: string[];
 };
@@ -29,9 +31,12 @@ function revisionFocus(field: HTMLTextAreaElement | null) {
     }
 }
 
-export function InterviewCoach({ reviews, answers, track, busy, saved, draft, pending, edit, revise, study, skills }: Props) {
+export function InterviewCoach({ reviews, answers, followUps, track, busy, saved, spoken, draft, pending, edit, revise, study, skills }: Props) {
     const [index, setIndex] = useState(() => reviews.reduce((best, r, i) => r.score < reviews[best].score ? i : best, 0));
     const review = reviews[index];
+    const clarification = followUps[index];
+    const original = [answers[index]?.trim(), clarification?.reply].filter(Boolean).join("\n\n");
+    const canReview = pending || (draft !== null && revisedAnswer(original, draft));
     const { coach, retry } = review;
     const labels = criteria(track);
     const focus = coach ? focusIndex(coach.marks) : 0;
@@ -53,7 +58,12 @@ export function InterviewCoach({ reviews, answers, track, busy, saved, draft, pe
         <article key={index} className="space-y-4">
             <h4 aria-live="polite" className="text-base font-semibold leading-relaxed text-slate-950">{index + 1}. {review.question}</h4>
             {answers[index] && <details><summary className={"cursor-pointer " + link}>Your original answer</summary>
-                <p className="whitespace-pre-wrap">{answers[index]}</p></details>}
+                <p className="whitespace-pre-wrap">{answers[index]}</p>
+                {clarification && <>
+                    <p className="mt-3 font-semibold">{clarification.question}</p>
+                    <p className="whitespace-pre-wrap">{clarification.reply}</p>
+                </>}
+            </details>}
             {coach && <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
                 <h5 className="font-bold text-slate-950" aria-live="polite">
                     {retry ? "First answer " + review.score + "/10 → Revision " + retry.score + "/10" : "How you scored"}
@@ -81,24 +91,24 @@ export function InterviewCoach({ reviews, answers, track, busy, saved, draft, pe
             {coach && <div className="space-y-3 rounded-2xl bg-indigo-50 p-4 text-indigo-950">
                 <h5 className="font-bold">{retry ? "Keep practising" : review.score === 10 ? "Stretch question" : "Focus on " + labels[focus].toLowerCase()}</h5>
                 <p id="practice-probe">{retry?.coach?.followUp ?? coach.followUp}</p>
-                {skill && skills.includes(skill) && <button disabled={!!busy} className={link} onClick={() => study(skill)}>Study {skill} ↗</button>}
+                {skill && skills.includes(skill) && <button disabled={!!busy || draft !== null} className={link} onClick={() => study(skill)}>Study {skill} ↗</button>}
                 {!retry && saved && (draft === null ? <div>
                     <p className="mb-3 text-xs leading-5">One revision per question. Your original score stays in your history.</p>
-                    <button disabled={!!busy} className={action} onClick={() => edit(answers[index] ?? "")}>Revise answer</button>
-                </div> : <form className="space-y-3" onSubmit={e => { e.preventDefault(); revise(index); }}>
-                    <label htmlFor="practice-revision" className="block font-semibold">Your revised answer</label>
+                    <button disabled={!!busy} className={action} onClick={() => edit(original)}>Revise answer</button>
+                </div> : <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (canReview) revise(index); }}>
                     <p className="text-xs leading-5">Answer the original question in full and address the follow-up. Gemini reviews only this new answer. Leave out personal details.</p>
-                    <textarea ref={revisionFocus} id="practice-revision" aria-describedby="practice-probe" disabled={!!busy || pending}
-                        value={draft} onChange={e => edit(e.target.value)} maxLength={answerLimit} rows={6}
-                        className="w-full rounded-xl border border-indigo-200 bg-white p-3 text-base text-slate-950 focus:outline-indigo-600"/>
+                    <VoiceAnswer id="practice-revision" focus={revisionFocus} describedBy="practice-probe" question={coach.followUp}
+                        autoRead={spoken} disabled={!!busy} locked={pending} value={draft} onChange={edit} label="Your revised answer">
+                    {!canReview && !!original && <p className="text-xs font-medium">Add or change a detail before using your one revision.</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <button type="submit" className={action} disabled={!!busy || !draft.trim()}>
+                        <button type="submit" className={action} disabled={!!busy || !canReview}>
                             {busy || (pending ? "Retry saving revision" : "Review revision")}
                         </button>
                         <button type="button" disabled={!!busy} className={link} onClick={() => {
                             if (!draft || window.confirm("Discard this revision?")) edit(null);
                         }}>Cancel revision</button>
                     </div>
+                    </VoiceAnswer>
                 </form>)}
             </div>}
         </article>
