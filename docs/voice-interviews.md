@@ -4,9 +4,15 @@
 
 1. In the student portal, open **AI agents → Mock interview**. Choose a drive you applied to.
 2. Choose **Technical** or **HR**. Enable **Read questions aloud** if you want automatic playback, then start the interview. Use **Play question** to replay a prompt.
-3. Type, or tap **Use mic** and allow microphone access. If the browser speech service fails, tap **Use device mic**. You can also choose **Switch to device dictation** in advance. Wait for **Listening**, then speak in English. Stop the mic to correct your transcript. You can dictate more than once. Every turn is limited to 90 seconds.
+3. Tap **Use device mic** and allow microphone access. Speak in English when the input meter appears. Words should appear in **Your answer** while you speak. Stop the mic to correct the draft or dictate more. Each turn lasts up to 90 seconds. You can also type.
 4. **Ask follow-up** sends the current answer to Gemini. Review the follow-up, answer it, or skip it to return to your first answer. You can also go straight to the next question. The three main questions keep their original weights.
 5. Choose **Get feedback**. Check the rubric for each question. Select **Revise answer** to practise the weakest area and compare the two scores. Only your own words are copied into the revision editor. While the draft is available, the editor checks for a change beyond spacing, case and basic punctuation. A round reopened from history starts with a blank answer because the draft is no longer available.
+
+## When no words appear
+
+- If the input meter stays flat, check the hardware mute switch and system input volume. Stop the mic, select another **Microphone** if available, and tap **Use device mic** again. The browser may only show device names after the first permission grant.
+- A moving meter means audio is reaching the page. Try a complete sentence, pause briefly and stop to finish the transcript. If no words appear, try **Switch to browser speech** or use keyboard dictation. Browser speech may send audio to its provider.
+- When browser speech starts without returning words for nine seconds, Recruvia requests any final words and offers device dictation if supported. Speak again after switching. The earlier audio cannot be replayed.
 
 ## Data and access
 
@@ -25,5 +31,5 @@ Use the existing isolated staging demo workflow with `--voice` for setup, upload
 
 - Unit tests cover interim and final transcripts, character limits, signed sessions, response validation, prompt scope and clarification assembly.
 - The browser tests simulate speech events. They check spoken text, replay, dictation, interruption, permission denial, an unavailable speech service, recovery after a failed follow-up, question navigation, typed fallback, mobile layout, rubric feedback and review history.
-- For the decoder test, save a synthetic mono PCM WAV named `synthetic.wav` under the ignored `supabase/local-exports/phase6/voice/` folder. Include the sentence “I would check the data and compare the results. We worked together to solve the problem.” Add `--device` to the staging browser test. Chrome uses that file as its microphone, with the browser recognition service failure simulated and the local decoder running normally.
+- For the decoder test, save a synthetic mono PCM WAV named `synthetic.wav` under the ignored `supabase/local-exports/phase6/voice/` folder. Include the sentence “I would check the data and compare the results. We worked together to solve the problem.” Add `--device` to the staging browser test. It simulates a browser service returning no words, disables the input track to verify the silence warning, then switches microphones and checks the meter and the actual decoded text in the answer field.
 - Before a wider release, test audible playback and real microphone accuracy on a phone and laptop. Check a quiet room and background noise, numbers, technical terms, changing tabs, stopping and revoking permission. Verify that a correction is reflected in the submitted text. Use fictional examples.

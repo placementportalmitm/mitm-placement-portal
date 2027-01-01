@@ -75,8 +75,37 @@ function captureError(error: unknown) {
     return "device-error";
 }
 
+// Measure the original signal, then lift quiet inputs without clipping loud consonants.
+// A slow gain increase avoids pumping between syllables. Never amplify a silent channel.
+export function micSignal() {
+    let gain = 1;
+    return (samples: Float32Array) => {
+        let peak = 0, energy = 0;
+        for (const value of samples) {
+            peak = Math.max(peak, Math.abs(value));
+            energy += value * value;
+        }
+        if (!peak) return 0;
+        const rms = Math.sqrt(energy / samples.length);
+        const target = Math.max(1, Math.min(16, 0.25 / peak));
+        gain = Math.min(target, gain * 1.5);
+        if (gain > 1) {
+            for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+        }
+        // Map roughly -65 to -15 dBFS to the input meter.
+        return Math.max(0, Math.min(100, Math.round(130 + 40 * Math.log10(rms))));
+    };
+}
+
+type InputOptions = {
+    inputId: string;
+    askPermission: () => void;
+    onInput: (label: string) => void;
+    onLevel: (level: number) => void;
+};
+
 // Audio stays in this tab. Stop the input tracks before waiting for the decoder's last result.
-export function deviceDictation(askPermission: () => void): Dictation {
+export function deviceDictation({ inputId, askPermission, onInput, onLevel }: InputOptions): Dictation {
     let stream: MediaStream | undefined;
     let context: AudioContext | undefined;
     let node: AudioWorkletNode | undefined;
@@ -88,8 +117,11 @@ export function deviceDictation(askPermission: () => void): Dictation {
     let flushed = false;
     let confirmed = "";
     let last = "";
+    const signal = micSignal();
+    let watchdog: number | undefined;
 
     function disconnect() {
+        window.clearInterval(watchdog);
         stream?.getTracks().forEach(track => track.stop());
         stream = undefined;
         node?.disconnect();
@@ -111,12 +143,14 @@ export function deviceDictation(askPermission: () => void): Dictation {
         abort();
         engine.onerror({ error });
     }
+    let lastReply = 0;
     function result(words: string, final: boolean) {
         if (closed) return;
+        lastReply = performance.now();
         outstanding--;
         const transcript = [confirmed, words.trim()].filter(Boolean).join(" ");
         if (final) confirmed = transcript;
-        if (transcript && (last !== transcript || final)) {
+        if (words.trim() && (last !== transcript || final)) {
             last = transcript;
             engine.onresult({ results: [{ 0: { transcript }, isFinal: final }] });
         }
@@ -133,13 +167,19 @@ export function deviceDictation(askPermission: () => void): Dictation {
         if (closed) return;
         askPermission();
         const input = await navigator.mediaDevices.getUserMedia({
-            audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false,
+            audio: {
+                channelCount: 1, echoCancellation: true, autoGainControl: true, noiseSuppression: false,
+                ...(inputId ? { deviceId: { exact: inputId } } : {}),
+            }, video: false,
         });
         if (closed) {
             input.getTracks().forEach(track => track.stop());
             return;
         }
         stream = input;
+        const track = input.getAudioTracks()[0];
+        if (!track || track.readyState === "ended") return fail("audio-capture");
+        onInput(track.label);
         const rate = context.sampleRate;
         decoder = new model.KaldiRecognizer(rate);
         decoder.on("error", () => fail("device-error"));
@@ -153,6 +193,15 @@ export function deviceDictation(askPermission: () => void): Dictation {
             channelCount: 1, channelCountMode: "explicit", numberOfInputs: 1, numberOfOutputs: 1,
         });
         node.onprocessorerror = () => fail("device-error");
+        let lastFrame = performance.now();
+        let started = false;
+        lastReply = lastFrame;
+        watchdog = window.setInterval(() => {
+            if (closed || stopping) return;
+            const now = performance.now();
+            if (now - lastFrame > 4500 || track.muted) return fail("no-input");
+            if (outstanding && now - lastReply > 8000) fail("decoder-stalled");
+        }, 1000);
         node.port.onmessage = ({ data }: MessageEvent<Float32Array | null>) => {
             if (!decoder || closed || flushed) return;
             try {
@@ -161,12 +210,19 @@ export function deviceDictation(askPermission: () => void): Dictation {
                     flushed = true;
                     disconnect();
                     decoder.retrieveFinalResult();
-                } else decoder.acceptWaveformFloat(data, rate);
+                } else {
+                    lastFrame = performance.now();
+                    if (!started) {
+                        started = true;
+                        engine.onstart();
+                    }
+                    onLevel(signal(data));
+                    decoder.acceptWaveformFloat(data, rate);
+                }
             } catch { fail("device-error"); }
         };
-        input.getAudioTracks()[0].onended = () => { if (!stopping) fail("audio-capture"); };
+        track.onended = () => { if (!stopping) fail("audio-capture"); };
         context.createMediaStreamSource(stream).connect(node).connect(context.destination);
-        engine.onstart();
     }
     const engine: Dictation = {
         onstart() {}, onresult() {}, onend() {}, onerror() {},

@@ -133,6 +133,8 @@ try {
     const original = await heard();
     assert.equal(await page.evaluate(() => window.voice.starts), 0);
     await click("Stop playback");
+    await button("Use device mic").waitFor();
+    await click("Switch to browser speech");
     await click("Play question");
     await click("Use mic");
     assert.equal(await page.evaluate(() => window.voice.cancels), 2);
@@ -160,15 +162,40 @@ try {
     await button("Use device mic").waitFor();
     assert.equal(await answer.inputValue(), first + " My correction. Extra detail");
     if (device) {
+        // Reproduce a browser that starts listening and silently returns no words.
+        await click("Switch to browser speech");
+        await click("Use mic");
+        await say([["", false]]);
+        await dialog.getByText(/Browser speech returned no words/).waitFor();
+        assert.equal(await answer.inputValue(), first + " My correction. Extra detail");
         await page.evaluate(() => {
             const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            window.voice.silent = true;
             navigator.mediaDevices.getUserMedia = async options => {
                 window.voice.input = await capture(options);
+                window.voice.constraints = options.audio;
+                if (window.voice.silent) window.voice.input.getAudioTracks()[0].enabled = false;
                 return window.voice.input;
             };
         });
         await click("Use device mic");
         await dialog.getByText(/^Listening/).waitFor({ timeout: 125000 });
+        await dialog.getByText(/No mic signal/).waitFor();
+        assert.equal(await dialog.locator("progress").evaluate(el => el.value), 0);
+        await click("Stop mic");
+        await button("Use device mic").waitFor();
+        assert.equal(await answer.inputValue(), first + " My correction. Extra detail");
+        assert.ok(await page.evaluate(() => window.voice.input.getTracks().every(t => t.readyState === "ended")));
+        await page.evaluate(() => { window.voice.silent = false; });
+        const picker = dialog.getByRole("combobox", { name: "Microphone" });
+        const input = await picker.locator("option").last().getAttribute("value");
+        assert.ok(input);
+        await picker.selectOption(input);
+        await click("Use device mic");
+        await dialog.getByText(/^Listening/).waitFor();
+        assert.equal(await page.evaluate(() => window.voice.constraints.deviceId.exact), input);
+        await page.waitForFunction(() => document.querySelector("dialog progress[aria-label='Microphone input level']")?.value > 0);
+        console.log("PASS · stalled browser, muted input, device change and input meter");
         await page.waitForFunction(() => /check the data|compare the results|work(ed)? together/i.test(
             document.querySelector("#practice-answer").value.split("Extra detail").at(-1)));
         await click("Stop mic");

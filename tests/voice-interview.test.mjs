@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { answerLimit, firstAnswerLimit, followUpLimit, interviewRequest, readFollowUp, revisedAnswer, transcribe, withClarification } from "../src/lib/mock-interview.ts";
 import { interviewPrompt, issueSession, validSession } from "../src/lib/gemini-interview.ts";
+import { micSignal } from "../src/lib/device-dictation.ts";
 
 const job = { title: "Site engineer", description: "Concrete testing", skills: ["Safety"] };
 const practice = { application: "4beff483-cb68-4880-8222-991aaed17212", track: "technical" };
@@ -9,6 +10,26 @@ const questions = ["What is the risk?", "How would you check the mix?", "Which t
 const session = issueSession("fixture", "owner", practice, questions, "Guided");
 const probe = { ...practice, action: "followup", session, index: 1, answer: "Check slump." };
 const part = (transcript, isFinal = true) => ({ 0: { transcript }, isFinal });
+
+test("the input meter distinguishes silence and quiet audio and the decoder receives bounded gain", () => {
+    const measure = micSignal();
+    const muted = new Float32Array(1024);
+    assert.equal(measure(muted), 0);
+    assert.ok(muted.every(sample => sample === 0));
+    const quiet = () => Float32Array.from([0.005, -0.005]);
+    const level = measure(quiet());
+    assert.ok(level > 0 && level < 50);
+    for (let i = 0; i < 12; i++) assert.equal(measure(quiet()), level);
+    const boosted = quiet();
+    measure(boosted);
+    assert.ok(boosted[0] > 0.05 && boosted[0] <= 0.081);
+    assert.equal(boosted[0], -boosted[1]);
+    const loud = Float32Array.from([-1, 0.8, 1]);
+    const original = loud.slice();
+    assert.equal(measure(loud), 100);
+    assert.deepEqual(loud, original);
+    assert.equal(measure(muted), 0);
+});
 
 test("live English dictation replaces interim hypotheses, retains typed text and never repeats final segments", () => {
     const base = "First, ";
