@@ -43,6 +43,7 @@ import { batchLabel } from "@/lib/placement-report";
 import { useRouter } from "next/navigation";
 
 const PortfolioEditor = dynamic(() => import("@/components/portfolio-editor"), { loading: PanelLoading });
+const AlumniNetwork = dynamic(() => import("@/components/alumni-network"), { loading: PanelLoading });
 
 interface StudentProfile extends StudentDocuments {
     professional: ProfessionalProfile | null;
@@ -536,6 +537,7 @@ export default function StudentDashboard() {
                 </>}
                 {section==="overview" && <AiUsefulness key={profile.id}/>}
                 {section==="portfolio" && <PortfolioEditor profile={profile} key={profile.id}/>}
+                {section==="alumni" && <AlumniNetwork key={profile.id}/>}
                 {section==="profile" && <>
                     <div className="rv-page-title"><div><h2>My profile</h2><p>{profile.full_name} · {profile.usn}</p></div>
                     <button type="button" className="rv-primary" onClick={edit}><PencilLine size={16}/> Edit Profile</button></div>

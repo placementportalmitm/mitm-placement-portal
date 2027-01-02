@@ -26,6 +26,7 @@ const PlacementDiscipline = dynamic(() => import("@/components/placement-discipl
 const MarksReview = dynamic(() => import("@/components/marks-review").then(m => m.MarksReview), { loading: PanelLoading });
 const TpoFeedback = dynamic(() => import("@/components/tpo-feedback").then(m => m.TpoFeedback), { loading: PanelLoading });
 const AiOperations = dynamic(() => import("@/components/tpo-ai-operations").then(m => m.AiOperations), { loading: PanelLoading });
+const AlumniNetwork = dynamic(() => import("@/components/alumni-network"), { loading: PanelLoading });
 const TpoAnalytics = dynamic(() => import("@/components/tpo-analytics").then(m => m.TpoAnalytics), { loading: PanelLoading });
 const TpoSupport = dynamic(() => import("@/components/tpo-support").then(m => m.TpoSupport), { loading: PanelLoading });
 const TpoReports = dynamic(() => import("@/components/tpo-reports").then(m => m.TpoReports), { loading: PanelLoading });
@@ -70,7 +71,7 @@ async function readStudentDirectory(): Promise<Student[]> {
     }
 }
 
-const sections = ["home", "recruiters", "students", "jobs", "feedback", "analytics", "ai-operations", "announcements", "reports", "rulebook", "support", "accounts"] as const;
+const sections = ["home", "recruiters", "students", "jobs", "feedback", "analytics", "ai-operations", "announcements", "reports", "rulebook", "support", "accounts", "alumni"] as const;
 type Tab = typeof sections[number];
 
 export default function TPODashboard() {
@@ -237,6 +238,7 @@ export default function TPODashboard() {
         {key:"analytics",name:"Placement analytics",short:"Analytics",icon:BarChart3},
         {key:"recruiters",name:"Recruiters",icon:Building2,badge:pendingRecruiters.length},
         {key:"support",name:"Placement support",icon:HeartHandshake,group:"Student services"},
+        {key:"alumni",name:"Alumni moderation",icon:Users},
         {key:"announcements",name:"Announcements",icon:Megaphone},
         {key:"rulebook",name:"Rulebook",icon:BookOpen},
         {key:"feedback",name:"Feedback",icon:MessagesSquare},
@@ -292,6 +294,7 @@ export default function TPODashboard() {
                     setStudentSearch(usn || ""); setSuspendedOnly(false); visit("students");
                 }} />}
                 {activeTab === "ai-operations" && <AiOperations />}
+                {activeTab === "alumni" && <AlumniNetwork staff/>}
                 {activeTab === "analytics" && <TpoAnalytics />}
                 {activeTab === "reports" && <TpoReports directory={() => visit("students")} />}
                 {activeTab === "announcements" && <TpoAnnouncements branches={branches} drives={jobs} />}

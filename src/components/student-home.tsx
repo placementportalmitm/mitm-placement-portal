@@ -17,7 +17,7 @@ const SkillGap = dynamic(() => import("./skill-gap").then(m=>m.SkillGap), {loadi
 const ResumeAnalysis = dynamic(() => import("./resume-analysis").then(m=>m.ResumeAnalysis), {loading:PanelLoading});
 const MockInterview = dynamic(() => import("./mock-interview").then(m=>m.MockInterview), {loading:PanelLoading});
 
-export type StudentSection = "overview" | "campus-drives" | "my-applications" | "profile" | "portfolio" | "placement-support" | "career";
+export type StudentSection = "overview" | "campus-drives" | "my-applications" | "profile" | "portfolio" | "placement-support" | "career" | "alumni";
 export const studentNav: Destination<StudentSection>[] = [
     {key:"overview",name:"Overview",short:"Home",icon:House,group:"Workspace"},
     {key:"campus-drives",name:"Campus Drives",short:"Drives",icon:BriefcaseBusiness},
@@ -25,6 +25,7 @@ export const studentNav: Destination<StudentSection>[] = [
     {key:"profile",name:"My profile",short:"Profile",icon:UserRound},
     {key:"portfolio",name:"Portfolio",icon:PanelsTopLeft},
     {key:"career",name:"Career guidance",icon:Compass,group:"Preparation"},
+    {key:"alumni",name:"Alumni network",icon:GraduationCap},
     {key:"placement-support",name:"Placement support",icon:CircleHelp},
 ];
 
