@@ -2,7 +2,7 @@ import { aiGateway } from "@/lib/ai-server";
 import { readCandidate } from "@/lib/gemini-job-description";
 import { embedQuery } from "@/lib/hybrid-guidance";
 import { policyError, policySession, readPolicyBody, reply } from "@/lib/policy-server";
-import { checkSupport, policyPrompt, policyQuestion, policyReply, privacyHint, type RuleHit } from "@/lib/policy-assistant";
+import { checkSupport, policyPrompt, policyQuestion, policySearchText, policyReply, privacyHint, type RuleHit } from "@/lib/policy-assistant";
 
 export const maxDuration = 45;
 
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
         const revision = prepared.data.revision;
         const key = process.env.GEMINI_API_KEY?.trim();
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30000)]);
-        const query = [input.question, input.previous].filter(Boolean).join(" ").slice(0, 600);
+        const query = policySearchText(input);
         const ai = key ? aiGateway(db, user, key, "policy", revision) : null;
         const vector = ai ? await embedQuery(query, ai, signal).catch(() => null) : null;
         const found = await db.rpc("student_policy_search", {

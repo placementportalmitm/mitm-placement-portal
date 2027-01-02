@@ -1,5 +1,6 @@
 "use client";
 
+import { AiLanguageProvider } from "@/components/ai-language";
 import { ProgrammeContext } from "@/components/programme-provider";
 import { learningContext } from "@/lib/programme-learning";
 import { PortalFrame, Empty } from "@/components/portal-frame";
@@ -493,7 +494,8 @@ export default function StudentDashboard() {
             setDriveFilters({...initialDriveFilters,status:eligible?"eligible":"all"});
             visit(id ? "drive-"+id : "campus-drives");
         };
-        return <ProgrammeContext.Provider value={learningContext(programmes, profile.branch, profile.department)}>
+        return <AiLanguageProvider key={profile.id} studentId={profile.id}>
+        <ProgrammeContext.Provider value={learningContext(programmes, profile.branch, profile.department)}>
         <PortalFrame agentDock role="Student Portal" name={profile.full_name} detail={profile.usn}
             active={section} items={studentNav} select={key => visit(key === "overview" ? "" : key)} logout={handleLogout}
             actions={<>
@@ -646,7 +648,8 @@ export default function StudentDashboard() {
             </div>
             <AgentBar key={profile.id} profile={profile} jobs={jobs} applications={applications} edit={edit}/>
         </PortalFrame>
-        </ProgrammeContext.Provider>;
+        </ProgrammeContext.Provider>
+        </AiLanguageProvider>;
     }
 
     // --- VIEW 2: PROFILE FORM (with validation) ---

@@ -59,15 +59,23 @@ function interviewFocus(signals: Signal[]) {
     return candidates.filter(c => c.ratio < 0.8).sort((a, b) => a.ratio - b.ratio)[0];
 }
 
-type Options = { missing: string[]; matched: string[]; plan: StudyPlan | null; key: (s: string) => string };
+type Options = { language?: "en" | "kn"; missing: string[]; matched: string[]; plan: StudyPlan | null; key: (s: string) => string };
 
 export function studyBlocks(minutes: number) {
     const learn = Math.floor(minutes / 3);
     return { learn, exercise: minutes - learn - 10, quiz: 10 };
 }
 
-function freshTask(skill: string, day: string) {
-    const tasks = [
+function freshTask(skill: string, day: string, language: "en" | "kn") {
+    const tasks = language === "kn" ? [
+        skill + " ವಿಷಯವನ್ನು ಸಹೋದ್ಯೋಗಿಗೆ 60 ಸೆಕೆಂಡ್‌ಗಳಲ್ಲಿ ವಿವರಿಸಿ. ಪ್ರತಿ ಅಂಶವನ್ನು ಪಾಠದ ಜೊತೆ ಪರಿಶೀಲಿಸಿ.",
+        "ಈ ಹುದ್ದೆಯಲ್ಲಿ " + skill + " ಬಳಸುವ ಎರಡು ವಿಧಾನಗಳನ್ನು ಹೋಲಿಸಿ. ಆಯ್ಕೆ ಬದಲಿಸುವ ಮಿತಿಯನ್ನು ಗುರುತಿಸಿ.",
+        skill + " ಸಮಸ್ಯೆಯನ್ನು ಟಿಪ್ಪಣಿಗಳಿಲ್ಲದೆ ಬಿಡಿಸಿ. ಫಲಿತಾಂಶ ಮತ್ತು ಅದನ್ನು ಪರಿಶೀಲಿಸುವ ಒಂದು ವಿಧಾನವನ್ನು ವಿವರಿಸಿ.",
+        skill + " ವಿಷಯದಲ್ಲಿ ಆಗುವ ಸಾಮಾನ್ಯ ತಪ್ಪನ್ನು ಗುರುತಿಸಿ, ಸರಿಪಡಿಸಿ ಮತ್ತು ಫಲಿತಾಂಶ ಪರಿಶೀಲಿಸಿ.",
+        "ಈ ಹುದ್ದೆಯ ಹೊಸ ಉದಾಹರಣೆಯಲ್ಲಿ " + skill + " ಬಳಸಿ. ಒಂದು ಊಹೆಯನ್ನು ಬದಲಿಸಿ ಫಲಿತಾಂಶವನ್ನು ಅಂದಾಜಿಸಿ ಪರಿಶೀಲಿಸಿ.",
+        skill + " ಬಳಸಿ ಚಿಕ್ಕ ಪ್ರಾಜೆಕ್ಟ್ ರೂಪಿಸಿ. ಬೇಕಾದ ಮಾಹಿತಿ, ಅಂತಿಮ ಫಲ ಮತ್ತು ಯಶಸ್ಸಿನ ಅಳತೆ ಪಟ್ಟಿ ಮಾಡಿ.",
+        skill + " ವಿಷಯದ ಮೂರು ತತ್ವಗಳನ್ನು ನೆನಪಿಸಿ. ಒಂದನ್ನು ನೈಜ ಕೆಲಸದಲ್ಲಿ ಪರೀಕ್ಷಿಸಿ ತಪ್ಪುಗಳನ್ನು ಸರಿಪಡಿಸಿ.",
+    ] : [
         "Give a 60-second explanation of " + skill + " for a colleague. Check each claim against the lesson.",
         "Compare two ways to use " + skill + " on this job. Identify the constraint that changes your choice.",
         "Work through a small " + skill + " problem without notes. Explain your result and one way to verify it.",
@@ -79,7 +87,7 @@ function freshTask(skill: string, day: string) {
     return tasks[Math.floor(Date.parse(day) / dayMs) % tasks.length];
 }
 
-export function dailyPlan(data: Preparation, { missing, matched, plan, key }: Options) {
+export function dailyPlan(data: Preparation, { missing, matched, plan, key, language = "en" }: Options) {
     const { today, settings } = data;
     const deadline = [settings?.deadline, data.interview].filter((d): d is string => !!d && d >= today).sort()[0];
     const length = deadline ? Math.min(7, 1 + (Date.parse(deadline) - Date.parse(today)) / dayMs) : 7;
@@ -100,7 +108,7 @@ export function dailyPlan(data: Preparation, { missing, matched, plan, key }: Op
         const tested = latest?.day === today;
         const done = Number(learned) + Number(exercised) + Number(tested);
         const step = plan?.steps.find(s => key(s.skill) === id);
-        const exercise = gap?.exercise || signal?.exercise || step?.task || general?.exercise || freshTask(skill, today);
+        const exercise = gap?.exercise || signal?.exercise || step?.task || general?.exercise || freshTask(skill, today, language);
         return { skill, scores, active, gap, check, signal, latest, learned, exercised, tested, done, exercise,
             missing: missing.includes(skill), focus: settings?.focus === skill };
     });
@@ -128,7 +136,7 @@ export function dailyPlan(data: Preparation, { missing, matched, plan, key }: Op
         const reason = !n && row.active ? "Resume quiz" : row.check.due && (row.check.due === day || (!repeat && row.check.due < day)) ? "Revision due" :
             row.signal ? "Interview feedback" : row.gap ? "Missed topic" : row.focus ? "Your focus" :
             row.missing && !row.latest ? "Check your skills" : "Applied practice";
-        schedule.push({ day, row, reason, task: repeat ? freshTask(row.skill, day) : row.exercise });
+        schedule.push({ day, row, reason, task: repeat ? freshTask(row.skill, day, language) : row.exercise });
     }
     const activeDays = new Set([...data.activity.map(a => a.day), ...rows.flatMap(r => r.scores.map(s => s.day))]
         .filter(day => day >= shiftDay(today, -6) && day <= today));

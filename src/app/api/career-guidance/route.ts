@@ -1,3 +1,4 @@
+import { localizePrompt, matchesLanguage, requestLanguage } from "@/lib/ai-language";
 import { aiGateway, aiProblem } from "@/lib/ai-server";
 import { programmes } from "@/lib/programmes";
 import { programmeInstruction, studentContext } from "@/lib/programme-learning";
@@ -50,6 +51,8 @@ async function readPreferences(request: Request) {
 export async function POST(request: Request) {
     const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) return reply({ error: "Sign in to explore careers." }, 401);
+    const language = requestLanguage(request);
+    if (!language) return reply({ error: "Choose English or Kannada." }, 400);
     const input = await readPreferences(request);
     if (!input) return reply({ error: "Select one to three interests and a study schedule." }, 400);
     try {
@@ -74,10 +77,10 @@ export async function POST(request: Request) {
         const prompt = await withGuidance(careerPrompt(skills, input), db, ai, {
             coaching: programmeInstruction(context, "career"), task: "career", track: "technical", terms: [...input.interests, ...skills],
         }, signal);
-        const response = await ai.generate(prompt, signal);
+        const response = await ai.generate(localizePrompt(prompt, language), signal);
         if (!response.ok) return aiProblem(response, unavailable);
         const guide = readCareerGuide(await readCandidate(response), skills, input);
-        if (!guide) return reply({ error: "Gemini returned incomplete guidance. Please retry." }, 502);
+        if (!guide || !matchesLanguage(language, guide.paths.flatMap(p => [p.why, ...p.steps.flatMap(step => [step.task, step.outcome])]))) return reply({ error: "Gemini returned incomplete guidance. Please retry." }, 502);
         // Atomically recheck both skill and progress versions before replacing the previous roadmaps.
         const saved = await db.rpc("student_career_guidance", { ...params, p_action: "save", p_guide: guide });
         if (saved.error) return databaseError(saved.error.code);

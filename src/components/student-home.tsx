@@ -1,5 +1,6 @@
 "use client";
 
+import { AiLanguageSwitch, useAiLanguage } from "./ai-language";
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { openPanel, visit } from "./portal-navigation";
@@ -116,6 +117,7 @@ export function PreparationTool({ selection, profile, edit, close }: Pick<Studen
 }
 
 export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"profile"|"jobs"|"applications"|"edit">) {
+    const { t } = useAiLanguage();
     const [compact,setCompact]=useState(false);
     const [index,setIndex]=useState(0);
     const [selection,setSelection]=useState<ToolSelection|null>(null);
@@ -143,8 +145,9 @@ export function AgentBar({profile,jobs,applications,edit}:Pick<StudentProps,"pro
         </div>
         <dialog data-panel="agents" id="ai-picker" ref={dialog} className="rv-command rv-picker" aria-label="AI preparation">
             <div><header><strong><Sparkles size={19}/> AI agents</strong><button aria-label="Close AI agents" onClick={()=>dialog.current?.close()}><X size={19}/></button></header>
-            <div className="rv-tabs"><SelectionGlide selected={index}/>{assistants.map(({name},i)=><button key={name} aria-pressed={index===i} onClick={()=>setIndex(i)}>{name}</button>)}</div>
-            <p key={index}>{assistants[index].help}</p>
+            <div className="px-4"><AiLanguageSwitch/></div>
+            <div className="rv-tabs"><SelectionGlide selected={index}/>{assistants.map(({name},i)=><button key={name} aria-pressed={index===i} onClick={()=>setIndex(i)}>{t(name)}</button>)}</div>
+            <p key={index}>{t(assistants[index].help)}</p>
             {options.length ? options.map(job=><button type="button" className="rv-drive" key={job.id} onClick={()=>{
                 dialog.current?.close();
                 setSelection({job,index,application:applications?.find(a=>a.job_id===job.id)?.id});
